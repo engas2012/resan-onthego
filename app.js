@@ -73,7 +73,7 @@ function renderLogin(msg = '') {
   ${msg ? `<div class="note">${esc(msg)}</div>` : ''}
   <label>الإيميل<input type="email" id="le" required autocomplete="username"></label>
   <label>الباسورد<input type="password" id="lp" required autocomplete="current-password"></label>
-  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.36.1</p></form>`;
+  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.37.0</p></form>`;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
     const { data, error } = await S.sb.auth.signInWithPassword({ email: $('#le').value.trim(), password: $('#lp').value });
@@ -3403,6 +3403,23 @@ function meetFlowChart({ flows, openInv, orders, nM, T0, own, PP, FEE, phName })
 }
 /* ---------------- تقرير الاجتماع ---------------- */
 // تقرير بيتعرض في اجتماع المشروع: الإنجاز المنفذ (بدل التركيز على النسبة الكلية) + جاهزية التسعير للمراحل الجاية + التدفقات المطلوبة مربوطة بالمراحل
+// الجدول الزمني المختصر في تقرير الاجتماع: المخطط × الفعلي لكل مرحلة
+function meetGantt(PH, A, T0) {
+  const R = PH.map(x => { const L = A.filter(a => a.phase_n === x.n && a.start && a.finish); if (!L.length) return null; const s0 = L.map(a => a.start).sort()[0], s1 = L.map(a => a.finish).sort().pop(); return { x, s0, s1 }; }).filter(Boolean);
+  if (!R.length) return '<p class="mut">مفيش جدول زمني متسجل للمراحل.</p>';
+  const D = d => Date.parse(d), lo = Math.min(...R.map(r => D(r.s0))), hi = Math.max(...R.map(r => D(r.s1)), D(T0) + 30 * 864e5), span = hi - lo, X = d => Math.max(0, Math.min(100, (D(d) - lo) / span * 100));
+  const months = []; for (let d = new Date(lo); d.getTime() <= hi; d.setMonth(d.getMonth() + 1, 1)) months.push(new Date(d));
+  const step = Math.max(1, Math.ceil(months.length / (innerWidth < 600 ? 4 : 12))), mn = ['ينا', 'فبر', 'مار', 'أبر', 'ماي', 'يون', 'يول', 'أغس', 'سبت', 'أكت', 'نوف', 'ديس'];
+  let late = 0, ahead = 0, ok = 0;
+  const rows = R.map(({ x, s0, s1 }) => { const act = Math.min(x.pct, 1), pl = Math.max(0, Math.min(1, (D(T0) - D(s0)) / Math.max(D(s1) - D(s0), 864e5))), dv = act - pl, done = act >= 0.995;
+    const [c, t] = done ? ['ok', '✓ خلصت'] : pl === 0 && act === 0 ? ['', 'لسه'] : dv < -0.05 ? ['bad', `متأخرة ${Math.round(-dv * 100)}%`] : dv > 0.05 ? ['ok', `متقدمة ${Math.round(dv * 100)}%`] : ['ok', 'في الميعاد'];
+    if (!done && c === 'bad') late++; else if (!done && dv > 0.05) ahead++; else if (!done && t !== 'لسه') ok++;
+    const l = X(s0), w = Math.max(X(s1) - l, 1.2);
+    return `<div class="gtr"><div class="gtn"><b>${x.n}. ${esc(x.name)}</b><span>${fmtD(s0)} ← ${fmtD(s1)}</span></div><div class="gtt"><div class="gtb${done ? ' done' : ''}" style="inset-inline-start:${l}%;width:${w}%"><i style="width:${act * 100}%"></i></div></div><div class="gts"><b>${Math.round(act * 100)}%</b><span class="${c}">${t}</span></div></div>`; }).join('');
+  return `<div class="gtsum"><span class="bad">${late} متأخرة</span><span class="ok">${ok} في الميعاد</span>${ahead ? `<span class="ok">${ahead} متقدمة</span>` : ''}<span class="mut">البرتقالي = المنفذ من مدة المرحلة · الخط الأحمر = النهارده (لو البرتقالي موصلش للخط تبقى متأخرة)</span></div>
+  <div class="gant card"><div class="gtr gth"><div class="gtn"></div><div class="gtt">${months.map((m, k) => k % step ? '' : `<span style="inset-inline-start:${X(m.toISOString().slice(0, 10))}%">${mn[m.getMonth()]}${m.getMonth() === 0 || k === 0 ? ' ' + String(m.getFullYear()).slice(2) : ''}</span>`).join('')}</div><div class="gts"></div></div>
+  ${rows}<div class="gtoday" style="--x:${X(T0)}"></div></div>`;
+}
 async function renderMeet() {
   const P = S.P, pid = P.id, M = S.mt ||= { from: '', h: 90, own: false };
   if (!M.from) { const d = new Date(Date.now() - 14 * 864e5); M.from = d.toISOString().slice(0, 10); }
@@ -3428,7 +3445,7 @@ async function renderMeet() {
   const perVal = sum(perR, x => x.val), conc = sum(perR.filter(x => x.stg.includes('pour') && /م3|م³/.test(x.r.unit || '') && /خرسان|اساس|أساس|اعمد|أعمد|حوائط|اسقف|أسقف|دك|سقف/.test(x.r.group_name + x.r.name)), x => x.q);
   const runCards = PHr.map(x => { const L = I.filter(r => r.phase_n === x.n), s = L.filter(r => r.pct > 0), d = L.filter(r => r.pct >= 0.999);
     const gs = [...new Set(L.map(r => r.group_name))].map(g => ({ g, p: groupPct(L.filter(r => r.group_name === g)), n: L.filter(r => r.group_name === g).length })).filter(g => g.p > 0).sort((a, b) => b.p - a.p);
-    return `<div class="mcard"><div class="mh"><b>${x.n}. ${esc(x.name)}</b><span class="mbig">${pc(x.pct)}</span></div>${bar(x.pct)}<div class="mut" style="font-size:12px;margin:4px 0">${d.length} بند خلص · ${s.length - d.length} جاري · ${L.length - s.length} لسه</div>${gs.slice(0, 6).map(g => `<div class="mrow"><span>${esc(g.g)}</span><b class="${g.p >= 0.995 ? 'ok' : ''}">${g.p >= 0.995 ? '✓ خلص' : pc(g.p)}</b></div>`).join('')}</div>`; }).join('');
+    return `<div class="mcard"><div class="mh"><b>${x.n}. ${esc(x.name)}</b><span class="mbig">${pc(x.pct)}</span></div><div class="bar${x.pct >= 1 ? ' full' : ''}"><u style="width:${Math.min(x.pct, 1) * 100}%"></u></div><div class="mut" style="font-size:12px;margin:4px 0">${d.length} خلص · ${s.length - d.length} جاري · ${L.length - s.length} لسه</div>${gs.slice(0, 3).map(g => `<div class="mrow"><span>${esc(g.g)}</span><b class="${g.p >= 0.995 ? 'ok' : ''}">${g.p >= 0.995 ? '✓ خلص' : pc(g.p)}</b></div>`).join('')}</div>`; }).join('');
   // ── 2) جاهزية التسعير للمراحل الجاية
   const curN = (PHr[0] || PH.find(x => !done(x)) || {}).n || 1, UP = PH.filter(x => !done(x) && x.n >= curN);
   const Q = P.quotes || [], qOf = n => Q.filter(q => P.items.find(r => r.id === q.item_id)?.phase_n === n), CH = (P.check || []).filter(c => c.category === 'pricing' || /سعر|تسعير/.test(c.title || ''));
@@ -3456,46 +3473,48 @@ async function renderMeet() {
   const nM = Math.max(6, Math.min(12, Math.ceil(M.h / 30))), phName = n => PH.find(x => x.n === n)?.name || '';
   const own = M.own, notesK = 'meet-notes-' + pid; let notes = ''; try { notes = localStorage.getItem(notesK) || ''; } catch (e) { }
   $('#main').innerHTML = `<div class="meet">
-  <div class="sthead noprint"><div><h2 style="margin:0">تقرير الاجتماع</h2><p class="mut" style="margin:2px 0 0;font-size:13px">أول نسخة: الإنجاز المنفذ، وجاهزية التسعير للمراحل الجاية، والتدفقات المطلوبة مربوطة بالمراحل.</p></div>
+  <div class="sthead noprint"><div><h2 style="margin:0">تقرير الاجتماع</h2></div>
   <div class="acts" style="margin:0"><label class="edd">المنفذ من تاريخ<input type="date" id="mtF" value="${M.from}"></label><label class="edd">التدفقات لمدة<select id="mtH">${[30, 60, 90, 180].map(h => `<option value="${h}"${h === M.h ? ' selected' : ''}>${h} يوم</option>`).join('')}</select></label><label class="chk"><input type="checkbox" id="mtO"${own ? ' checked' : ''}> نسخة المالك</label><button class="p" id="mtP">🖨️ طباعة / PDF</button></div></div>
   <div class="mhead"><h2>تقرير اجتماع – ${esc(P.proj.name)}</h2><span>${fmtD(T0)} · الفترة من ${fmtD(M.from)}</span></div>
 
-  <div class="secT">1. الإنجاز المنفذ</div>
+  <div class="secT">1. اللي اتنفذ <span class="sbadge">الإنجاز الكلي ${pc(overall(PH))}</span></div>
   <div class="kpis">
     <div class="kpi k-ok"><b>${PHd.length} / ${PH.length}</b><span>مراحل خلصت<br><small>${PHd.map(x => esc(x.name)).join(' · ') || '–'}</small></span></div>
     <div class="kpi k-ok"><b>${pc(stPct)}</b><span>إنجاز الأعمال اللي بدأت<br><small>${st.length} بند بدأ تنفيذه</small></span></div>
     <div class="kpi"><b>${fin.length}</b><span>بند اتنفذ بالكامل<br><small>من ${I.length} بند في المقايسة</small></span></div>
     <div class="kpi"><b>${perR.length}</b><span>بند اتشغل عليه في الفترة${conc ? `<br><small>منها ${nf(conc, 1)} م3 خرسانة</small>` : ''}${!own && perVal ? `<br><small>قيمة أعمال ${money(perVal)}</small>` : ''}</span></div></div>
   ${runCards ? `<div class="mgrid">${runCards}</div>` : '<p class="mut">مفيش مرحلة جارية دلوقتي.</p>'}
-  ${perR.length ? `<h3 style="margin:14px 0 6px">اللي اتنفذ من ${fmtD(M.from)} لحد النهارده</h3><div class="card" style="padding:0"><div class="scroll"><table class="stack"><thead><tr><th>البند</th><th>المرحلة</th><th class="n">المنفذ في الفترة</th><th class="n">زيادة النسبة</th><th class="n">نسبة البند الآن</th></tr></thead><tbody>${perR.slice(0, 25).map(x => `<tr><td data-l="البند"><b>${esc(x.r.code)}</b> ${esc(x.r.name)}${x.r.building ? ` <span class="mut">– ${esc(x.r.building)}</span>` : ''}${x.stg.some(s => s !== 'pour') ? ` <span class="tag">${x.stg.map(s => STG[s] || s).join(' + ')}</span>` : ''}</td><td data-l="المرحلة">${x.r.phase_n}</td><td class="n" data-l="المنفذ">${nf(x.q)} ${esc(x.r.unit || '')}</td><td class="n ok" data-l="الزيادة">${x.gain ? '+' + pc(x.gain) : '–'}</td><td class="n" data-l="الآن">${pc(Math.min(x.r.pct, 1))}</td></tr>`).join('')}</tbody></table></div></div>${perR.length > 25 ? `<p class="mut" style="font-size:12px">و ${perR.length - 25} بند تاني.</p>` : ''}` : `<p class="mut">مفيش منفذ متسجل من ${fmtD(M.from)}.</p>`}
-  <p class="mut" style="font-size:12px">النسبة الكلية للمشروع ${pc(overall(PH))} – دي بتحسب كل المراحل بما فيها اللي لسه ماجاش وقتها (التشطيبات والكهروميكانيك واللاندسكيب)، علشان كده الأدق في المتابعة هو إنجاز كل مرحلة جارية وإنجاز الأعمال اللي بدأت.</p>
+  ${perR.length ? `<details class="gp mtop"${perR.length <= 8 ? ' open' : ''}><summary><span>البنود اللي اتشغل عليها من ${fmtD(M.from)} (${perR.length})</span></summary><div class="scroll"><table class="stack"><thead><tr><th>البند</th><th>المرحلة</th><th class="n">المنفذ في الفترة</th><th class="n">زيادة النسبة</th><th class="n">نسبة البند الآن</th></tr></thead><tbody>${perR.slice(0, 40).map(x => `<tr><td data-l="البند"><b>${esc(x.r.code)}</b> ${esc(x.r.name)}${x.r.building ? ` <span class="mut">– ${esc(x.r.building)}</span>` : ''}${x.stg.some(s => s !== 'pour') ? ` <span class="tag">${x.stg.map(s => STG[s] || s).join(' + ')}</span>` : ''}</td><td data-l="المرحلة">${x.r.phase_n}</td><td class="n" data-l="المنفذ">${nf(x.q)} ${esc(x.r.unit || '')}</td><td class="n ok" data-l="الزيادة">${x.gain ? '+' + pc(x.gain) : '–'}</td><td class="n" data-l="الآن">${pc(Math.min(x.r.pct, 1))}</td></tr>`).join('')}</tbody></table></div></details>` : `<p class="mut">مفيش منفذ متسجل من ${fmtD(M.from)}.</p>`}
 
-  <div class="secT">2. عروض الأسعار الجاري إعدادها للمراحل الجاية</div>
-  <div class="card" style="padding:0"><div class="scroll"><table class="stack"><thead><tr><th>المرحلة</th><th class="n">البنود</th><th class="n">متسعّرة</th><th>جاهزية التسعير</th><th class="n">عروض تحت الإعداد</th><th class="n">عروض معتمدة</th><th class="n">طلبات أسعار مفتوحة</th><th class="n">بنود محتاجة عروض</th></tr></thead><tbody>
-  ${prepRows.map(p => `<tr><td data-l="المرحلة"><b>${p.x.n}. ${esc(p.x.name)}</b></td><td class="n" data-l="البنود">${p.L.length}</td><td class="n" data-l="متسعّرة">${p.pr.length}</td><td data-l="الجاهزية">${bar(p.rdy)}</td><td class="n" data-l="تحت الإعداد">${p.prep.length || '–'}</td><td class="n" data-l="معتمدة">${p.adp.length || '–'}</td><td class="n" data-l="طلبات">${p.rf.length || '–'}</td><td class="n ${p.noq.length ? 'bad' : ''}" data-l="محتاجة عروض">${p.noq.length || '–'}</td></tr>`).join('')}</tbody></table></div></div>
-  ${prepRows.filter(p => p.prep.length).map(p => `<details class="gp" open><summary><span>${p.x.n}. ${esc(p.x.name)} – عروض جاري إعدادها (${p.prep.length})</span></summary><table class="stack"><tbody>${p.prep.map(q => { const r = P.items.find(z => z.id === q.item_id); return `<tr><td>${esc(r?.code || '')} ${esc(r?.name || '')}</td><td>${esc(q.supplier || P.vendors.find(v => v.id === q.vendor_id)?.name || '')}</td><td>${QST[q.status]?.[1] || q.status}</td>${own ? '' : `<td class="n">${q.unit_rate ? nf(q.unit_rate) : ''}</td>`}</tr>`; }).join('')}</tbody></table></details>`).join('')}
-  ${prepRows.filter(p => p.noq.length).length ? `<details class="gp"><summary><span>البنود اللي لسه محتاجة عروض أسعار (${sum(prepRows, p => p.noq.length)})</span></summary>${prepRows.filter(p => p.noq.length).map(p => `<div style="margin:6px 0"><b>${p.x.n}. ${esc(p.x.name)}</b><div class="mut" style="font-size:12px">${p.noq.slice(0, 40).map(r => esc(r.code + ' ' + r.name)).join(' · ')}${p.noq.length > 40 ? ` … و ${p.noq.length - 40} بند` : ''}</div></div>`).join('')}</details>` : ''}
-
-  <div class="secT">3. التدفقات المطلوبة خلال ${M.h} يوم (لحد ${fmtD(T1)})</div>
+  <div class="secT">2. الجدول الزمني</div>
+  ${meetGantt(PH, sa.data || [], T0)}
+  <div class="secT">3. التدفقات النقدية – ${M.h} يوم (لحد ${fmtD(T1)})</div>
   <div class="kpis">
     <div class="kpi k-warn"><b>${money(reqT)}</b><span>إجمالي المطلوب من المالك<br><small>${[askT && 'مطالبات قائمة ' + money(askT), advT && 'دفعات مقدمة ' + money(advT), invT && 'مستخلصات متوقعة ' + money(invT), oiT && 'مستخلصات مقدمة ' + money(oiT)].filter(Boolean).join(' · ') || '–'}</small></span></div>
     ${own ? '' : `<div class="kpi"><b>${money(pendT)}</b><span>مستحقات مقاولين وموردين خلال الفترة<br><small>من المستحقات المفتوحة في الحسابات</small></span></div>`}</div>
-  <div class="card" style="padding:0"><div class="scroll"><table class="actb"><thead><tr><th>المرحلة</th><th>التوقيت في الجدول</th><th class="n">السعر التقديري</th><th class="n">أعمال مخططة في الفترة</th><th class="n">مطالبات مقدم قائمة</th><th class="n">مقدم مطلوب (${Math.round(AP * 100)}%)</th><th class="n">مستخلصات متوقعة</th>${own ? '' : '<th class="n">مستحقات مقاولين/موردين</th>'}<th class="n">المطلوب من المالك</th></tr></thead><tbody>
+  ${meetFlowChart({ flows, openInv, orders: ORD, nM, T0, own: M.own, PP, FEE, phName })}
+  <details class="gp mtop"><summary><span>تفاصيل التدفقات لكل مرحلة</span></summary>
+  <div class="scroll"><table class="actb"><thead><tr><th>المرحلة</th><th>التوقيت في الجدول</th><th class="n">السعر التقديري</th><th class="n">أعمال مخططة في الفترة</th><th class="n">مطالبات مقدم قائمة</th><th class="n">مقدم مطلوب (${Math.round(AP * 100)}%)</th><th class="n">مستخلصات متوقعة</th>${own ? '' : '<th class="n">مستحقات مقاولين/موردين</th>'}<th class="n">المطلوب من المالك</th></tr></thead><tbody>
   ${flows.map(f => { const tot = f.ask + f.advNeed + f.invNeed; return `<tr${f.active ? '' : ' class="mut"'}><td><b>${f.x.n}. ${esc(f.x.name)}</b> <span class="mut">${pc(f.x.pct)}</span></td><td style="font-size:12px">${f.s0 ? fmtD(f.s0) + ' ← ' + fmtD(f.s1) : '<span class="mut">مش في الجدول</span>'}${f.s1 && f.s1 < T0 ? ' <span class="tag">متأخرة عن الجدول</span>' : ''}</td><td class="n">${f.B ? nf(f.B, 0) : '–'}</td><td class="n">${f.works > 1 ? nf(f.works, 0) : '–'}</td><td class="n">${f.ask > 1 ? nf(f.ask, 0) : '–'}</td><td class="n">${f.advNeed > 1 ? nf(f.advNeed, 0) : f.advRem > 1 ? `<span class="mut" title="المرحلة مش داخلة في الفترة">${nf(f.advRem, 0)} لاحقاً</span>` : '–'}</td><td class="n">${f.invNeed > 1 ? nf(f.invNeed, 0) : '–'}</td>${own ? '' : `<td class="n">${f.pendT ? nf(f.pendT, 0) : '–'}</td>`}<td class="n"><b>${tot > 1 ? nf(tot, 0) : '–'}</b></td></tr>`; }).join('')}
   ${openInv.length ? `<tr><td colspan="2"><b>مستخلصات مقدمة ولسه ماتصرفتش</b><div class="mut" style="font-size:12px">${openInv.map(o => 'مستخلص ' + o.i.no).join(' · ')}</div></td><td colspan="${own ? 4 : 5}"></td><td class="n"><b>${nf(oiT, 0)}</b></td></tr>` : ''}
-  <tr class="tot"><td colspan="2">الإجمالي</td><td class="n">${nf(sum(flows, f => f.B), 0)}</td><td class="n">${nf(sum(flows, f => f.works), 0)}</td><td class="n">${nf(askT, 0)}</td><td class="n">${nf(advT, 0)}</td><td class="n">${nf(invT, 0)}</td>${own ? '' : `<td class="n">${nf(pendT, 0)}</td>`}<td class="n">${nf(reqT, 0)}</td></tr></tbody></table></div></div>
-  <p class="mut" style="font-size:12px">الأعمال المخططة في الفترة = الجزء المتبقي من السعر التقديري للمرحلة (حسب نسبة إنجازها)، متوزع على المدة الباقية من المرحلة في الجدول الزمني، والمرحلة المتأخرة عن الجدول باقيها كله بيتحسب في الفترة. المقدم بيتطلب للمراحل اللي شغلها داخل في الفترة. المستخلصات المتوقعة = الأعمال المخططة × ${Math.round(PP * 100)}% + أتعاب ${Math.round(FEE * 100)}%.</p>
+  <tr class="tot"><td colspan="2">الإجمالي</td><td class="n">${nf(sum(flows, f => f.B), 0)}</td><td class="n">${nf(sum(flows, f => f.works), 0)}</td><td class="n">${nf(askT, 0)}</td><td class="n">${nf(advT, 0)}</td><td class="n">${nf(invT, 0)}</td>${own ? '' : `<td class="n">${nf(pendT, 0)}</td>`}<td class="n">${nf(reqT, 0)}</td></tr></tbody></table></div>
+  <p class="mut" style="font-size:12px">المطلوب = باقي قيمة كل مرحلة حسب جدولها × ${Math.round(PP * 100)}% + أتعاب ${Math.round(FEE * 100)}%، والمقدم للمراحل اللي بتبدأ في الفترة.</p>
   ${!own && pendNo.length ? `<p class="mut" style="font-size:12px">مستحقات مش مربوطة بمرحلة: ${pendNo.map(f => esc(f.description || f.party || '') + ' ' + nf(f.amount, 0)).join(' · ')}</p>` : ''}
 
-  <div class="secT">التدفق المالي الشهري – المراحل والطلبيات</div>
-  ${meetFlowChart({ flows, openInv, orders: ORD, nM, T0, own: M.own, PP, FEE, phName })}
-  <div class="secT">4. قرارات ومطلوبات الاجتماع</div>
+  </details>
+  <div class="secT">4. جاهزية التسعير للمراحل الجاية</div>
+  <details class="gp"><summary><span>المراحل الجاية: البنود المتسعّرة والعروض</span></summary><div class="scroll"><table class="stack"><thead><tr><th>المرحلة</th><th class="n">البنود</th><th class="n">متسعّرة</th><th>جاهزية التسعير</th><th class="n">عروض تحت الإعداد</th><th class="n">عروض معتمدة</th><th class="n">طلبات أسعار مفتوحة</th><th class="n">بنود محتاجة عروض</th></tr></thead><tbody>
+  ${prepRows.map(p => `<tr><td data-l="المرحلة"><b>${p.x.n}. ${esc(p.x.name)}</b></td><td class="n" data-l="البنود">${p.L.length}</td><td class="n" data-l="متسعّرة">${p.pr.length}</td><td data-l="الجاهزية">${bar(p.rdy)}</td><td class="n" data-l="تحت الإعداد">${p.prep.length || '–'}</td><td class="n" data-l="معتمدة">${p.adp.length || '–'}</td><td class="n" data-l="طلبات">${p.rf.length || '–'}</td><td class="n ${p.noq.length ? 'bad' : ''}" data-l="محتاجة عروض">${p.noq.length || '–'}</td></tr>`).join('')}</tbody></table></div></details>
+  ${prepRows.filter(p => p.prep.length).map(p => `<details class="gp" open><summary><span>${p.x.n}. ${esc(p.x.name)} – عروض جاري إعدادها (${p.prep.length})</span></summary><table class="stack"><tbody>${p.prep.map(q => { const r = P.items.find(z => z.id === q.item_id); return `<tr><td>${esc(r?.code || '')} ${esc(r?.name || '')}</td><td>${esc(q.supplier || P.vendors.find(v => v.id === q.vendor_id)?.name || '')}</td><td>${QST[q.status]?.[1] || q.status}</td>${own ? '' : `<td class="n">${q.unit_rate ? nf(q.unit_rate) : ''}</td>`}</tr>`; }).join('')}</tbody></table></details>`).join('')}
+  ${prepRows.filter(p => p.noq.length).length ? `<details class="gp"><summary><span>البنود اللي لسه محتاجة عروض أسعار (${sum(prepRows, p => p.noq.length)})</span></summary>${prepRows.filter(p => p.noq.length).map(p => `<div style="margin:6px 0"><b>${p.x.n}. ${esc(p.x.name)}</b><div class="mut" style="font-size:12px">${p.noq.slice(0, 40).map(r => esc(r.code + ' ' + r.name)).join(' · ')}${p.noq.length > 40 ? ` … و ${p.noq.length - 40} بند` : ''}</div></div>`).join('')}</details>` : ''}
+
+  <div class="secT">5. القرارات والمطلوب</div>
   <textarea id="mtN" rows="5" style="width:100%" placeholder="اكتب القرارات والمطلوب من كل طرف… (بتتحفظ على الجهاز ده وبتطلع في الطباعة)">${esc(notes)}</textarea>
   <div class="mprint" id="mtNp"></div></div>`;
   const re = () => renderMeet();
   $('#mtF').onchange = e => { M.from = e.target.value || M.from; re(); }; $('#mtH').onchange = e => { M.h = +e.target.value; re(); }; $('#mtO').onchange = e => { M.own = e.target.checked; re(); };
   const nt = $('#mtN'), sync = () => { $('#mtNp').textContent = nt.value; try { localStorage.setItem(notesK, nt.value); } catch (e) { } }; nt.oninput = sync; sync();
-  $('#mtP').onclick = () => { sync(); const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:8mm}'; document.head.append(pg); document.body.classList.add('meetpr'); const done = () => { pg.remove(); document.body.classList.remove('meetpr'); removeEventListener('afterprint', done); }; addEventListener('afterprint', done); print(); };
+  $('#mtP').onclick = () => { sync(); const cl = [...document.querySelectorAll('.meet details:not([open])')]; cl.forEach(d => d.open = true); const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:8mm}'; document.head.append(pg); document.body.classList.add('meetpr'); const done = () => { cl.forEach(d => d.open = false); pg.remove(); document.body.classList.remove('meetpr'); removeEventListener('afterprint', done); }; addEventListener('afterprint', done); print(); };
 }
 async function renderBoq() {
   if (!S.P.contract) { const [c, l] = await Promise.all([S.sb.from('contract_lines').select('*').eq('project_id', S.P.id).order('sort'), S.sb.rpc('ledger_summary', { p_project: S.P.id })]); S.P.contract = c.data || []; S.P.ledger = (l.data || []).map(x => ({ ...x, expense: +x.expense, revenue: +x.revenue })); }
