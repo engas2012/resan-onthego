@@ -649,3 +649,9 @@ details.gp.mtop{margin-top:12px}
 .vgo{color:var(--mut);font-size:18px;width:16px}
 .vdrawer{max-width:560px}.vdsec{margin-top:12px}.vclist{display:flex;flex-direction:column;gap:6px}.vclist .vph{font-size:14px}
 @media(max-width:640px){.vhide{display:none}.vtab thead{display:none}.vtab td{padding:8px}.vseg{width:100%}.vseg button{flex:1}}
+/* store: placement */
+.plcbox{background:#f6f9fc;border:1px dashed #c9d6e6;border-radius:12px;padding:10px 12px}
+.uchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.uchip{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:3px 10px;font-size:12.5px;cursor:pointer;min-height:0}.uchip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.plcB{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}.plcH{padding:8px 12px;background:#f3f6fa;border-bottom:1px solid var(--line)}
+.plcP{padding:8px 12px;border-bottom:1px solid #eef1f5}.plcP:last-child{border-bottom:0}.plcM{display:flex;flex-wrap:wrap;gap:6px}
+.plcChip{display:inline-flex;align-items:center;gap:5px;background:#f6f8fb;border:1px solid var(--line);border-radius:16px;padding:3px 10px;font-size:12.5px}
