@@ -73,7 +73,7 @@ function renderLogin(msg = '') {
   ${msg ? `<div class="note">${esc(msg)}</div>` : ''}
   <label>الإيميل<input type="email" id="le" required autocomplete="username"></label>
   <label>الباسورد<input type="password" id="lp" required autocomplete="current-password"></label>
-  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.41.0</p></form>`;
+  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.42.0</p></form>`;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
     const { data, error } = await S.sb.auth.signInWithPassword({ email: $('#le').value.trim(), password: $('#lp').value });
@@ -1517,6 +1517,111 @@ function matDlg(m0, done) {
     if (!m0) Object.assign(row, { project_id: P.id, sort: 1000 });
     const r = m0 ? await S.sb.from('materials').update(row).eq('id', m0.id).select('id').single() : await S.sb.from('materials').insert(row).select('id').single(); if (r.error) return toast(r.error.message); toast(m0 ? 'اتعدلت الخامة' : 'اتضافت الخامة'); close(); done && done(r.data.id); };
 }
+/* ---- store assistant: report supplies → engineer review matched with invoices ---- */
+const autoMat = (M, t) => M.find(m => (m.aliases || []).some(a => a && normAr(t || '').includes(normAr(a))));
+async function supSync(P, M, start, R0) {
+  const have = new Set(R0.map(r => r.report_id + '|' + r.line_no)), add = [];
+  P.reports.filter(r => r.status === 'approved' && r.report_date >= start).forEach(r => (r.body?.supply || []).forEach((x, k) => { const q = +x.got || +x.req || 0; if (!x.item || !(q > 0) || have.has(r.id + '|' + k)) return; const am = autoMat(M, x.item);
+    add.push({ project_id: P.id, report_id: r.id, line_no: k, report_date: r.report_date, item_text: x.item, unit: x.unit || null, building: x.building || null, qty_report: q, supplier: x.supplier || null, auto_material_id: am?.id || null, material_id: am?.id || null }); }));
+  if (!add.length) return R0; const { data, error } = await S.sb.from('supply_reviews').insert(add).select(); if (error) { toast(error.message); return R0; } return R0.concat(data || []);
+}
+const supFlags = (x, P, all) => { const f = [], rep = P.reports.find(r => r.id === x.report_id), ln = rep?.body?.supply?.[x.line_no] || {};
+  if (!x.material_id) f.push(['bad', 'مش متربط بخامة – اختار الخامة']);
+  if (+ln.req > 0 && +x.qty_report > +ln.req * 1.05) f.push(['warn', `المورّد (${nf(x.qty_report, 1)}) أكتر من المطلوب (${nf(ln.req, 1)})`]);
+  if (all.some(y => y.id !== x.id && y.report_date === x.report_date && normAr(y.item_text || '') === normAr(x.item_text || '') && +y.qty_report === +x.qty_report)) f.push(['warn', 'احتمال تكرار – نفس الصنف والكمية في نفس اليوم']);
+  if (x.supplier && !(P.vendors || []).some(v => normAr(v.name).includes(normAr(x.supplier)) || normAr(x.supplier).includes(normAr(v.name)))) f.push(['info', 'المورد مش في سجل الموردين']);
+  if (!x.invoice_no) f.push(['wait', 'لسه مفيش فاتورة']);
+  else if (x.qty_invoice != null && Math.abs(+x.qty_invoice - +x.qty_report) > 1e-6) f.push(['bad', `فرق بين الفاتورة (${nf(x.qty_invoice, 2)}) والتقرير (${nf(x.qty_report, 2)})`]);
+  else f.push(['ok', 'مطابق للفاتورة']);
+  return f; };
+async function supApprove(x, status) {
+  const fin = status === 'rejected' ? 0 : +(x.qty_invoice ?? x.qty_report), mv = [], note = `مراجعة توريد ${fmtD(x.report_date)}${x.invoice_no ? ' – فاتورة ' + x.invoice_no : ''}${status === 'rejected' ? ' – لم يصل' : ''}`, base = { project_id: x.project_id, move_date: x.report_date, review_id: x.id, supplier: x.supplier, note };
+  if (x.auto_material_id) { if (x.material_id === x.auto_material_id) { const d = fin - +x.qty_report; if (Math.abs(d) > 1e-9) mv.push({ ...base, material_id: x.auto_material_id, kind: 'adjust', qty: d }); }
+    else { mv.push({ ...base, material_id: x.auto_material_id, kind: 'adjust', qty: -x.qty_report }); if (x.material_id && fin > 0) mv.push({ ...base, material_id: x.material_id, kind: 'receipt', qty: fin }); } }
+  else if (x.material_id && fin > 0) mv.push({ ...base, material_id: x.material_id, kind: 'receipt', qty: fin });
+  if (status === 'approved' && !x.material_id) return 'اختار الخامة الأول';
+  await S.sb.from('stock_moves').delete().eq('review_id', x.id);
+  if (mv.length) { const { error } = await S.sb.from('stock_moves').insert(mv); if (error) return error.message; }
+  const { error } = await S.sb.from('supply_reviews').update({ status }).eq('id', x.id); return error?.message || null; }
+async function supPane(P, M, start) {
+  const F = (S.supF ||= { s: 'pending' }), eng = can('editBoq', P.id), edt = can('storeMove', P.id), up = canUp(P.id, 'other');
+  let { data: R0, error } = await S.sb.from('supply_reviews').select('*').eq('project_id', P.id).order('report_date', { ascending: false }); if (error) return `<div class="note">${esc(error.message)}</div>`;
+  R0 = edt ? await supSync(P, M, start, R0 || []) : R0 || []; S.supR = R0;
+  const fl = R0.map(x => [x, supFlags(x, P, R0)]), pend = fl.filter(([x]) => x.status === 'pending'), noInv = pend.filter(([x]) => !x.invoice_no).length, diff = pend.filter(([, f]) => f.some(z => z[0] === 'bad')).length, ready = pend.filter(([x, f]) => x.invoice_no && x.material_id && !f.some(z => z[0] === 'bad'));
+  const L = fl.filter(([x]) => !F.s || x.status === F.s), mo = sel => '<option value="">— اختار الخامة —</option>' + M.map(m => `<option value="${m.id}"${m.id === sel ? ' selected' : ''}>${esc(m.name)} (${esc(m.unit)})</option>`).join('');
+  const SL = { pending: ['⏳', 'مستني المراجعة'], approved: ['✅', 'معتمد'], rejected: ['⛔', 'مرفوض – لم يصل'] };
+  const row = ([x, f]) => { const lk = x.status !== 'pending', m = M.find(z => z.id === x.material_id);
+    return `<div class="supr s-${x.status}" data-sr="${x.id}"><div class="suph"><div style="flex:1;min-width:0"><b>${esc(x.item_text)}</b> <span class="supq">${nf(x.qty_report, 2)} ${esc(x.unit || m?.unit || '')}</span><div class="mut" style="font-size:12px">📅 ${fmtD(x.report_date)}${x.building ? ' · 🏢 ' + esc(x.building) : ''}${x.supplier ? ' · 🚚 ' + esc(x.supplier) : ''}</div></div><span class="supst">${SL[x.status][0]} ${SL[x.status][1]}</span></div>
+      <div class="supai">🤖 ${f.map(([k, t]) => `<span class="sf f-${k}">${t}</span>`).join('')}</div>
+      ${lk ? `<div class="mut" style="font-size:12.5px">الخامة: <b>${esc(m?.name || '—')}</b>${x.invoice_no ? ` · فاتورة <b>${esc(x.invoice_no)}</b>` : ''}${x.qty_invoice != null ? ` · كمية الفاتورة ${nf(x.qty_invoice, 2)}` : ''}${x.invoice_amount ? ` · ${money(x.invoice_amount)}` : ''}${x.doc_id ? ` · <a href="#" data-sdoc="${x.doc_id}">📎 الفاتورة</a>` : ''}${x.note ? ' · ' + esc(x.note) : ''}</div>${eng ? `<div class="acts" style="margin:6px 0 0"><button type="button" class="xs" data-sreopen="${x.id}">↩ رجوع للمراجعة</button></div>` : ''}`
+      : `<div class="supgrid"><label>الخامة<select data-f="material_id"${edt ? '' : ' disabled'}>${mo(x.material_id)}</select></label><label>رقم الفاتورة<input data-f="invoice_no" value="${esc(x.invoice_no || '')}"${edt ? '' : ' disabled'}></label><label>كمية الفاتورة<input data-f="qty_invoice" type="number" step="any" placeholder="${nf(x.qty_report, 2)}" value="${x.qty_invoice ?? ''}"${edt ? '' : ' disabled'}></label><label>قيمة الفاتورة<input data-f="invoice_amount" type="number" step="any" value="${x.invoice_amount ?? ''}"${edt ? '' : ' disabled'}></label><label>تاريخ الفاتورة<input data-f="invoice_date" type="date" value="${x.invoice_date || ''}"${edt ? '' : ' disabled'}></label>${up ? `<label>صورة / PDF الفاتورة${x.doc_id ? ` <a href="#" data-sdoc="${x.doc_id}">📎 مرفوعة</a>` : ''}<input data-f="file" type="file" accept="image/*,application/pdf"></label>` : ''}<label class="wide">ملاحظة<input data-f="note" value="${esc(x.note || '')}"${edt ? '' : ' disabled'}></label></div>
+        <div class="acts" style="margin:6px 0 0">${edt ? `<button type="button" class="xs" data-ssave="${x.id}">💾 حفظ بيانات الفاتورة</button>` : ''}${eng ? `<button type="button" class="xs ok" data-sok="${x.id}">✓ اعتماد</button><button type="button" class="xs danger" data-srej="${x.id}">✗ لم يصل</button>` : '<span class="mut" style="font-size:12px">الاعتماد للمهندس</span>'}</div>`}</div>`; };
+  return `<div class="card supbox"><div class="suphead"><div><h4 style="margin:0">🤖 مساعد التوريدات</h4><p class="mut" style="margin:2px 0 0;font-size:13px">بيسحب التوريدات من التقارير المعتمدة تلقائي، يربطها بالخامة، ويطلّع الملاحظات (فرق كمية، تكرار، مورد مش متسجل، فاتورة ناقصة). أمين المخزن يكمّل بيانات الفاتورة، والمهندس يعتمد. الفرق بين الفاتورة والتقرير بيتسوّى في الرصيد تلقائي.</p></div>${eng && ready.length ? `<button type="button" class="p" id="supAll">✓ اعتماد كل المطابق (${ready.length})</button>` : ''}</div>
+    <div class="kpis"><div class="kpi k-warn"><b>${pend.length}</b><span>مستني المراجعة</span></div><div class="kpi"><b>${noInv}</b><span>من غير فاتورة</span></div><div class="kpi k-bad"><b>${diff}</b><span>فيه فروق / ناقص خامة</span></div><div class="kpi k-ok"><b>${R0.filter(x => x.status === 'approved').length}</b><span>اتعتمد</span></div></div>
+    <div class="seg" style="margin-bottom:8px">${[['pending', 'مستني'], ['approved', 'معتمد'], ['rejected', 'مرفوض'], ['', 'الكل']].map(([k, l]) => `<button type="button" data-sfs="${k}" class="${F.s === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${L.length ? L.map(row).join('') : '<p class="mut">مفيش توريدات هنا.</p>'}</div>`;
+}
+function bindSup(re) {
+  const box = document.querySelector('.supbox'); if (!box) return; const P = S.P, get = id => (S.supR || []).find(x => x.id === id);
+  const read = el => { const o = {}; el.querySelectorAll('[data-f]').forEach(i => { if (i.type === 'file') return; const v = i.value.trim(); o[i.dataset.f] = i.type === 'number' ? (v === '' ? null : +v) : v || null; }); return o; };
+  const save = async (id, extra = {}) => { const el = box.querySelector(`[data-sr="${id}"]`), o = { ...read(el), ...extra }, fi = el.querySelector('[data-f="file"]'), x = get(id);
+    if (fi?.files[0]) { const m = { kind: 'other', title: `فاتورة ${o.invoice_no || ''} – ${x.supplier || ''} – ${x.item_text}`.trim(), doc_date: o.invoice_date || x.report_date, supplier: x.supplier, amount: o.invoice_amount }; await uploadDocs([fi.files[0]], m); if (m.ids?.[0]) o.doc_id = m.ids[0]; }
+    const { error } = await S.sb.from('supply_reviews').update(o).eq('id', id); if (error) { toast(error.message); return null; } return { ...x, ...o }; };
+  box.onclick = async e => { const b = e.target.closest('button,[data-sdoc]'); if (!b) return;
+    if (b.dataset.sfs !== undefined) { S.supF.s = b.dataset.sfs; return re(); }
+    if (b.dataset.sdoc) { e.preventDefault(); const { data: d } = await S.sb.from('documents').select('path').eq('id', b.dataset.sdoc).single(); if (!d) return; const { data } = await S.sb.storage.from('docs').createSignedUrl(d.path, 600); if (data) window.open(data.signedUrl, '_blank'); return; }
+    if (b.dataset.ssave) { b.disabled = true; if (await save(b.dataset.ssave)) { toast('اتحفظت بيانات الفاتورة'); re(); } else b.disabled = false; return; }
+    if (b.dataset.sok || b.dataset.srej) { b.disabled = true; const id = b.dataset.sok || b.dataset.srej, x = await save(id); if (!x) return; const er = await supApprove(x, b.dataset.sok ? 'approved' : 'rejected'); if (er) { b.disabled = false; return toast(er); } toast(b.dataset.sok ? 'اتعتمد التوريد' : 'اتسجل إنه لم يصل واتشال من الرصيد'); return re(); }
+    if (b.dataset.sreopen) { await S.sb.from('stock_moves').delete().eq('review_id', b.dataset.sreopen); const { error } = await S.sb.from('supply_reviews').update({ status: 'pending' }).eq('id', b.dataset.sreopen); if (error) return toast(error.message); return re(); }
+    if (b.id === 'supAll') { b.disabled = true; let n = 0; for (const x of (S.supR || []).filter(x => x.status === 'pending' && x.invoice_no && x.material_id && !supFlags(x, P, S.supR).some(z => z[0] === 'bad'))) { if (!(await supApprove(x, 'approved'))) n++; } toast(`اتعتمد ${n} توريد`); return re(); } };
+}
+/* ---- store: Excel template/import & exports ---- */
+const MAT_HDR = ['اسم الخامة', 'الوحدة', 'رقم المرحلة', 'المبنى', 'كود البند', 'حد أدنى', 'مدة التوريد (يوم)', 'بتتخزن (نعم/لا)', 'أسماء تانية في التقارير', 'ملاحظات'];
+function matTemplate() {
+  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش – حدّث الصفحة'); const P = S.P, wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([MAT_HDR, ['مثال: لاصق سيراميك', 'شكارة', 5, BLDS()[0] || '', P.items.find(i => i.phase_n === 5)?.code || '', 20, 3, 'نعم', 'لاصق، مونة لاصقة', 'السطر ده مثال – امسحه أو سيبه، مش هيتسجل']]);
+  ws['!cols'] = [28, 10, 12, 20, 14, 10, 14, 14, 30, 30].map(w => ({ wch: w })); ws['!views'] = [{ RTL: true }]; XLSX.utils.book_append_sheet(wb, ws, 'الخامات');
+  const L = [['الوحدات المتاحة', '', 'رقم المرحلة', 'اسم المرحلة', '', 'المباني', '', 'كود البند', 'البند', 'المبنى']], U = UNITS, PH = P.phaseProg, B = BLDS(), I = P.items.filter(i => +i.qty > 0), n = Math.max(U.length, PH.length, B.length, I.length);
+  for (let k = 0; k < n; k++) L.push([U[k] || '', '', PH[k]?.n ?? '', PH[k]?.name || '', '', B[k] || '', '', I[k]?.code || '', I[k] ? I[k].name.slice(0, 80) : '', I[k]?.building || '']);
+  const ws2 = XLSX.utils.aoa_to_sheet(L); ws2['!cols'] = [16, 2, 12, 30, 2, 22, 2, 14, 60, 20].map(w => ({ wch: w })); ws2['!views'] = [{ RTL: true }]; XLSX.utils.book_append_sheet(wb, ws2, 'القوائم');
+  XLSX.writeFile(wb, `نموذج خامات المخزن – ${P.proj?.name || P.id}.xlsx`);
+}
+async function matImport(file, M, re) {
+  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش'); let wb; try { wb = XLSX.read(await file.arrayBuffer()); } catch (e) { return toast('مش قادر أقرا الملف: ' + e.message); }
+  const P = S.P, A = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }), T = v => String(v ?? '').trim(), hi = A.findIndex(r => r.some(c => /اسم الخامة/.test(T(c)))); if (hi < 0) return toast('الملف مش على النموذج – نزّل النموذج الأول');
+  const H = A[hi].map(T), col = k => H.findIndex(h => h.startsWith(k)), ix = { n: col('اسم الخامة'), u: col('الوحدة'), ph: col('رقم المرحلة'), b: col('المبنى'), it: col('كود البند'), mn: col('حد أدنى'), ld: col('مدة التوريد'), st: col('بتتخزن'), al: col('أسماء تانية'), nt: col('ملاحظات') };
+  const rows = A.slice(hi + 1).filter(r => T(r[ix.n]) && !/^مثال/.test(T(r[ix.n]))), bad = [], ups = [], ins = [];
+  rows.forEach((r, k) => { const name = T(r[ix.n]), unit = T(r[ix.u]); if (!unit) return bad.push(`${name}: الوحدة فاضية`); const code = T(r[ix.it]), it = code ? P.items.find(i => i.code === code || i.id === code) : null; if (code && !it) bad.push(`${name}: كود البند ${code} مش موجود`);
+    const row = { name, unit, phase_n: +r[ix.ph] || it?.phase_n || null, building: T(r[ix.b]) || it?.building || null, item_id: it?.id || null, min_stock: +r[ix.mn] || 0, lead_days: r[ix.ld] === '' ? 3 : +r[ix.ld] || 0, stocked: !/^لا|no/i.test(T(r[ix.st])), aliases: T(r[ix.al]).split(/[،,]/).map(x => x.trim()).filter(Boolean), note: T(r[ix.nt]) || null };
+    const ex = M.find(m => normAr(m.name) === normAr(name)); ex ? ups.push({ id: ex.id, ...row }) : ins.push({ ...row, project_id: P.id, sort: 1000 + k }); });
+  if (!ups.length && !ins.length) return toast('مفيش خامات في الملف');
+  if (!confirm(`هيتضاف ${ins.length} خامة جديدة ويتحدث ${ups.length} خامة موجودة.${bad.length ? '\n\nملاحظات:\n' + bad.slice(0, 8).join('\n') : ''}\n\nأكمل؟`)) return;
+  for (const u of ups) { const { id, ...v } = u; const { error } = await S.sb.from('materials').update(v).eq('id', id); if (error) return toast(error.message); }
+  if (ins.length) { const { error } = await S.sb.from('materials').insert(ins); if (error) return toast(error.message); }
+  toast(`اتسجل ${ins.length + ups.length} خامة`); re();
+}
+async function storeData(P, info, M) {
+  const [mv, sr] = await Promise.all([S.sb.from('stock_moves').select('*').eq('project_id', P.id).order('move_date', { ascending: false }).order('id', { ascending: false }), S.sb.from('supply_reviews').select('*').eq('project_id', P.id).order('report_date', { ascending: false })]);
+  const mm = id => M.find(m => m.id === id), plain = x => plcTxt(x).replace(/&[^;]+;/g, ' '), bal = info.filter(x => x.stocked || +x.r.rec_reports).map(x => ({ 'الخامة': x.r.name, 'الوحدة': x.r.unit, 'الوارد': +(+x.r.rec_reports + +x.r.rec_moves + +x.r.adjusted).toFixed(2), 'المنصرف / الاستهلاك': +(+x.r.issued > 0 ? +x.r.issued : +x.r.consumed_est).toFixed(2), 'الرصيد': +x.b.toFixed(2), 'المطلوب للجاري': +(+x.r.needed).toFixed(2), 'الناقص': +(+x.r.shortage).toFixed(2), 'الحالة': x.stt[1] }));
+  const moves = (mv.data || []).map(x => ({ 'التاريخ': x.move_date, 'الحركة': MVK[x.kind][0].split(' /')[0], 'الخامة': mm(x.material_id)?.name || '', 'الكمية': +x.qty, 'الوحدة': mm(x.material_id)?.unit || '', 'مكان التركيب': plain(x), 'المورد': x.supplier || '', 'ملاحظات': x.note || '' }));
+  const G = new Map(); (mv.data || []).filter(x => x.kind === 'issue' || x.kind === 'return').forEach(x => { const it = x.item_id ? P.items.find(i => i.id === x.item_id) : null, b = x.building || it?.building || 'بدون مبنى', ph = x.phase_n || it?.phase_n || 0, k = b + '|' + ph + '|' + x.material_id; G.set(k, { 'المبنى': b, 'المرحلة': ph ? ph + '. ' + phN(ph) : '—', 'الخامة': mm(x.material_id)?.name || '', 'الكمية المنصرفة': +(((G.get(k) || {})['الكمية المنصرفة'] || 0) + (x.kind === 'return' ? -1 : 1) * +x.qty).toFixed(3), 'الوحدة': mm(x.material_id)?.unit || '' }); });
+  const SL = { pending: 'مستني المراجعة', approved: 'معتمد', rejected: 'لم يصل' }, revs = (sr.data || []).map(x => ({ 'تاريخ التقرير': x.report_date, 'الصنف في التقرير': x.item_text, 'الكمية في التقرير': +x.qty_report, 'الوحدة': x.unit || '', 'المبنى': x.building || '', 'المورد': x.supplier || '', 'الخامة': mm(x.material_id)?.name || '', 'رقم الفاتورة': x.invoice_no || '', 'كمية الفاتورة': x.qty_invoice ?? '', 'قيمة الفاتورة': x.invoice_amount ?? '', 'الحالة': SL[x.status] }));
+  return { bal, moves, plc: [...G.values()].sort((a, b) => a['المبنى'].localeCompare(b['المبنى'], 'ar')), revs };
+}
+async function storeExcel(P, info, M) {
+  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش'); toast('بيجهز الملف…'); const D = await storeData(P, info, M), wb = XLSX.utils.book_new();
+  [['الأرصدة', D.bal], ['الحركات', D.moves], ['الصرف على الأماكن', D.plc], ['مراجعة التوريدات', D.revs]].forEach(([n, rows]) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '': 'مفيش بيانات' }]); ws['!views'] = [{ RTL: true }]; ws['!cols'] = Object.keys(rows[0] || { a: 1 }).map(k => ({ wch: Math.max(12, k.length + 4, ...rows.slice(0, 200).map(r => String(r[k] ?? '').length + 2)) > 45 ? 45 : Math.max(12, k.length + 4, ...rows.slice(0, 200).map(r => String(r[k] ?? '').length + 2)) })); XLSX.utils.book_append_sheet(wb, ws, n); });
+  XLSX.writeFile(wb, `المخزن – ${P.proj?.name || P.id} – ${today()}.xlsx`);
+}
+async function storePdf(P, info, M) {
+  const w = window.open('', '_blank'); if (!w) return toast('المتصفح منع فتح نافذة الطباعة، اسمح بالنوافذ المنبثقة'); w.document.write('<p style="font-family:sans-serif">جاري التجهيز…</p>');
+  const D = await storeData(P, info, M), tb = (rows, nums = []) => rows.length ? `<table><thead><tr>${Object.keys(rows[0]).map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${Object.entries(r).map(([k, v]) => `<td class="${typeof v === 'number' ? 'n' : ''}">${typeof v === 'number' ? nf(v, 2) : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="m">مفيش بيانات.</p>';
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>المخزن – ${esc(P.proj?.name || '')}</title><style>body{font-family:Tahoma,Arial,sans-serif;color:#1b2433;margin:18px;font-size:12px}h1{font-size:19px;margin:0;color:#1F3A5F}.sub{color:#667;margin:3px 0 14px}h2{font-size:14px;color:#fff;background:#1F3A5F;padding:6px 10px;border-radius:6px;margin:16px 0 6px}table{width:100%;border-collapse:collapse}th{background:#eef2f7;padding:5px;border:1px solid #d6dde7;font-size:11px}td{padding:4px 5px;border:1px solid #e3e8ef}td.n{text-align:left;font-variant-numeric:tabular-nums}tr:nth-child(even) td{background:#fafbfd}.m{color:#889}@page{size:A4;margin:12mm}h2{break-after:avoid}tr{break-inside:avoid}</style></head><body>
+  <h1>تقرير المخزن – ${esc(P.proj?.name || '')}</h1><div class="sub">بتاريخ ${fmtD(today())}</div>
+  <h2>الأرصدة</h2>${tb(D.bal)}<h2>الصرف على أماكن التركيب</h2>${tb(D.plc)}<h2>مراجعة التوريدات</h2>${tb(D.revs)}<h2>آخر الحركات</h2>${tb(D.moves.slice(0, 150))}
+  <script>setTimeout(()=>print(),400)<\/script></body></html>`;
+  w.document.open(); w.document.write(html); w.document.close();
+}
 async function renderStore() {
   const P = S.P, ed = can('editBoq', P.id), mv = can('storeMove', P.id), T = S.stT ||= { tab: 'moves' };
   $('#main').innerHTML = '<p class="mut">جاري تحميل المخزن…</p>';
@@ -1559,17 +1664,20 @@ async function renderStore() {
     <div class="scroll"><table class="stack"><thead><tr><th>الخامة</th><th>كلمات البند</th><th>وحدة البند</th><th>المرحلة</th><th class="n">المعدل</th><th></th></tr></thead><tbody>${N.filter(n => !n.project_id || n.project_id === P.id).map(n => `<tr><td data-l="الخامة"><span class="dot" style="background:${col(n.material_id)}"></span>${esc(mName(n.material_id))}</td><td data-l="كلمات البند" dir="auto">${esc(n.pattern)}</td><td data-l="وحدة البند">${esc(n.item_unit || 'أي وحدة')}</td><td data-l="المرحلة">${n.phase_n || 'الكل'}</td><td class="n" data-l="المعدل">${nf(n.rate, 4)} ${esc(mUnit(n.material_id))}${n.note ? `<div class="mut" style="font-size:11px">${esc(n.note)}</div>` : ''}</td><td><button type="button" data-ndel="${n.id}" class="danger xs">✕</button></td></tr>`).join('')}</tbody></table></div>
     <form id="nF" class="grid" style="margin-top:8px"><label>الخامة<select name="mat">${M.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label>كلمات البند<input name="pat" required placeholder="مثلاً: مباني|طوب"></label><label>وحدة البند<input name="unit" placeholder="م2"></label><label>المرحلة<select name="ph"><option value="">الكل</option>${P.phaseProg.map(x => `<option value="${x.n}">${x.n}. ${esc(x.name)}</option>`).join('')}</select></label><label>المعدل<input name="rate" type="number" step="any" required></label><label>ملاحظة<input name="note"></label><div class="acts" style="margin:0;align-self:end"><button class="p">إضافة معدل</button></div></form></div>` : '';
   const canPrep = ['site', 'tech', 'management', 'store'].includes(role(P.id)) || S.admin;
-  const tabs = [['moves', `الحركات (${MV.length})`], mv && ['new', '+ تسجيل حركة'], ['plc', '📍 الصرف على أماكن التركيب'], canPrep && ['prep', '🗓 تجهيز البنود'], unmatched.length && ['unm', `توريدات مش متعرّفة (${unmatched.length})`], ed && ['set', '⚙️ الخامات والمعدلات']].filter(Boolean);
+  const tabs = [['moves', `الحركات (${MV.length})`], mv && ['new', '+ تسجيل حركة'], (mv || ed || can('store', P.id)) && ['sup', `🤖 مساعد التوريدات${S.supN ? ` (${S.supN})` : ''}`], ['plc', '📍 الصرف على أماكن التركيب'], canPrep && ['prep', '🗓 تجهيز البنود'], unmatched.length && ['unm', `توريدات مش متعرّفة (${unmatched.length})`], ed && ['set', '⚙️ الخامات والمعدلات']].filter(Boolean);
   if (!tabs.some(t => t[0] === T.tab)) T.tab = 'moves';
-  const pane = T.tab === 'plc' ? plcPane(plc.data || [], M) : T.tab === 'new' ? form : T.tab === 'prep' ? prepPane(N, M) : T.tab === 'set' ? settings : T.tab === 'unm' ? `<div class="card"><p class="mut" style="margin-top:0">الأسماء دي جت في توريدات التقارير ومش متربطة بخامة. ضيفها في "أسماء في التقارير" للخامة المناسبة من تبويب الإعدادات عشان تتحسب في الوارد.</p>${unmatched.slice(0, 40).map(t => `<span class="chip3">${esc(t)}</span>`).join(' ')}</div>` : movesHtml;
-  $('#main').innerHTML = `<div class="sthead"><div><h2 style="margin:0">المخزن</h2><p class="mut" style="margin:2px 0 0;font-size:13px">المتابعة من ${fmtD(start)}${ed ? ' · <a href="#" id="stStart">تغيير</a>' : ''} · <a href="#" id="stHow">إزاي بيتحسب؟</a></p></div>${mv ? '<button type="button" class="p matNew">+ خامة جديدة</button>' : ''}</div>
+  const pane = T.tab === 'sup' ? await supPane(P, M, start) : T.tab === 'plc' ? plcPane(plc.data || [], M) : T.tab === 'new' ? form : T.tab === 'prep' ? prepPane(N, M) : T.tab === 'set' ? settings : T.tab === 'unm' ? `<div class="card"><p class="mut" style="margin-top:0">الأسماء دي جت في توريدات التقارير ومش متربطة بخامة. ضيفها في "أسماء في التقارير" للخامة المناسبة من تبويب الإعدادات عشان تتحسب في الوارد.</p>${unmatched.slice(0, 40).map(t => `<span class="chip3">${esc(t)}</span>`).join(' ')}</div>` : movesHtml;
+  $('#main').innerHTML = `<div class="sthead"><div><h2 style="margin:0">المخزن</h2><p class="mut" style="margin:2px 0 0;font-size:13px">المتابعة من ${fmtD(start)}${ed ? ' · <a href="#" id="stStart">تغيير</a>' : ''} · <a href="#" id="stHow">إزاي بيتحسب؟</a></p></div><div class="sthb">${mv ? '<button type="button" class="p matNew">+ خامة جديدة</button><button type="button" id="matXl">📥 خامات من إكسل</button>' : ''}<button type="button" id="stXl">⬇️ Excel</button><button type="button" id="stPdf">🖨 PDF</button></div></div>
+  ${mv ? `<div class="card" id="matXlBox" hidden><b>إضافة خامات كتير مرة واحدة</b><p class="mut" style="margin:4px 0 8px;font-size:13px">نزّل النموذج، املاه (اسم الخامة، الوحدة، المرحلة، المبنى، كود البند…)، وارفعه. شيت «القوائم» فيه الوحدات والمراحل والمباني وأكواد البنود. الخامة اللي اسمها موجود بتتحدث بدل ما تتكرر.</p><div class="acts" style="margin:0"><button type="button" id="matTpl">⬇️ نزّل النموذج</button><label class="btn p" style="margin:0">⬆️ ارفع الملف<input type="file" id="matFile" accept=".xlsx,.xls" hidden></label></div></div>` : ''}
   <div class="note" id="stHowT" hidden>الوارد = توريدات التقارير المعتمدة + أذون الوارد. الرصيد = الوارد − أذون الصرف، ولو مفيش أذون صرف بيتحسب الاستهلاك من الكميات المنفذة × معدلات الاستهلاك. المطلوب = الكمية الباقية في البنود الجارية والبادئة خلال أسبوعين × المعدل + الحد الأدنى.</div>
   <div class="kpis"><div class="kpi k-bad"><b>${nShort}</b><span>خامات ناقصة</span></div><div class="kpi k-warn"><b>${nWarn}</b><span>قربت تخلص</span></div><div class="kpi k-ok"><b>${nOk}</b><span>كافية</span></div><div class="kpi"><b>${MV.length}</b><span>حركة مسجلة</span></div></div>
   <div class="mgrid">${info.filter(x => x.stocked).sort((x, y) => order[x.stt[0]] - order[y.stt[0]]).map(card).join('')}</div>
   ${info.some(x => !x.stocked) ? `<div class="note" style="margin-top:10px">🚚 <b>توريد مباشر على الصب – مش بيدخل المخزن:</b> ${info.filter(x => !x.stocked).map(x => `${esc(x.r.name)}${+x.r.rec_reports ? ` (اتورد ${nf(x.r.rec_reports, 1)} ${esc(x.r.unit)} من التقارير)` : ''}`).join(' · ')}</div>` : ''}
   <div class="sttabs"><div class="seg">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${T.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div style="margin-top:10px">${pane}</div>`;
   const re = () => renderStore();
-  bindPrep(re);
+  bindPrep(re); bindSup(re); S.supN = (S.supR || []).filter(x => x.status === 'pending').length || 0;
+  $('#stXl').onclick = () => storeExcel(P, info, M); $('#stPdf').onclick = () => storePdf(P, info, M);
+  $('#matXl') && ($('#matXl').onclick = () => { $('#matXlBox').hidden = !$('#matXlBox').hidden; }); $('#matTpl') && ($('#matTpl').onclick = matTemplate); $('#matFile') && ($('#matFile').onchange = e => e.target.files[0] && matImport(e.target.files[0], M, re));
   $('#stHow').onclick = e => { e.preventDefault(); $('#stHowT').hidden = !$('#stHowT').hidden; };
   document.querySelectorAll('.matNew').forEach(b => b.onclick = e => { e.preventDefault(); matDlg(null, id => { if (T.tab === 'new' || $('#mvF')) T.pre = { kind: $('#mvF')?.kind.value || 'issue', mat: id }, T.tab = 'new'; re(); }); });
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { T.tab = b.dataset.tab; re(); });
