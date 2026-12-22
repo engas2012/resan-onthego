@@ -663,3 +663,9 @@ details.gp.mtop{margin-top:12px}
 .supai{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0;font-size:12px;align-items:center}.sf{border-radius:10px;padding:2px 8px;background:#f1f3f6}.sf.f-bad{background:#fdecea;color:var(--bad)}.sf.f-warn{background:#fff4e0;color:#9a6200}.sf.f-ok{background:#e7f6ee;color:#1d7a4f}.sf.f-info{background:#eef4fb;color:var(--acc)}.sf.f-wait{background:#f3f0fa;color:#6b4fa0}
 .supgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 10px}.supgrid label{font-size:12px}.supgrid .wide{grid-column:1/-1}
 button.ok{background:#1d7a4f;color:#fff;border-color:#1d7a4f}
+
+/* طباعة الصفحة نفسها: منع تصغير الصفحة بسبب الجداول والعناصر العريضة */
+@media print{@page{size:A4;margin:10mm}html,body{width:auto!important;min-width:0!important;background:#fff!important}main,.wrap,.orep{max-width:none!important;padding:0!important;margin:0!important}
+.scroll{overflow:visible!important;max-height:none!important}table{width:100%!important;max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:break-word}td.n,th.n{white-space:nowrap!important}
+thead{display:table-header-group}tr,.card,.kpi,img{break-inside:avoid}img{max-width:100%!important;height:auto!important}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}dialog,.toast,.asstFab,.ftog{display:none!important}}

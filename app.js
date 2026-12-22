@@ -45,6 +45,13 @@ const FLOORS = { sheraton: { ground: 2, list: [['البدروم السفلي', '
 const DISC = ['انشائي', 'مباني', 'معماري / تشطيبات', 'كهرباء', 'ميكانيكا / صحي', 'واجهات', 'لاندسكيب', 'عام'];
 const ST = { submitted: ['pend', 'بانتظار المراجعة'], approved: ['appr', 'معتمد'], returned: ['ret', 'مرتجع للمهندس'] };
 
+
+/* ---- طباعة: تظبيط موحد لكل نوافذ الطباعة (مقاس A4 افتراضي، منع التصغير، ألوان الخلفيات، الموبايل) ---- */
+const PRINT_FIX = `<meta name="viewport" content="width=device-width,initial-scale=1"><style id="pfix">@page{size:A4;margin:12mm}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}img{max-width:100%;height:auto}
+@media print{html,body{width:auto!important;min-width:0!important;max-width:none!important;zoom:1!important;transform:none!important}table{max-width:100%!important}td,th{overflow-wrap:break-word}thead{display:table-header-group}tr,img{break-inside:avoid}.np,.bar,.noprint{display:none!important}}
+@media screen and (max-width:700px){body{margin:8px!important;padding:8px!important}}</style>`;
+(() => { const _open = window.open.bind(window);
+  window.open = (...a) => { const w = _open(...a); if (w && !a[0]) { try { const d = w.document, wr = d.write.bind(d); d.write = h => wr(typeof h === 'string' && /<head[^>]*>/i.test(h) && !/id="pfix"/.test(h) ? h.replace(/<head[^>]*>/i, m => m + PRINT_FIX) : h); } catch {} } return w; }; })();
 const S = { bq: { ph: '', b: '', miss: false, q: '', edit: false, pend: new Map() }, sb: null, user: null, profile: null, admin: false, projects: [], roles: {}, names: {}, P: null, open: new Set(), q: '', bsel: '' };
 const role = pid => S.admin ? 'management' : S.roles[pid];
 const can = (what, pid) => S.admin || CAN[what].includes(role(pid));
@@ -73,7 +80,7 @@ function renderLogin(msg = '') {
   ${msg ? `<div class="note">${esc(msg)}</div>` : ''}
   <label>الإيميل<input type="email" id="le" required autocomplete="username"></label>
   <label>الباسورد<input type="password" id="lp" required autocomplete="current-password"></label>
-  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.43.1</p></form>`;
+  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.43.2</p></form>`;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
     const { data, error } = await S.sb.auth.signInWithPassword({ email: $('#le').value.trim(), password: $('#lp').value });
@@ -2841,13 +2848,13 @@ function printInv(inv, L, all) {
       ${(() => { let n = 0; return R.map(l => l.kind !== 'line' ? `<tr class="${l.kind}"><td></td><td colspan="${cum ? 9 : 7}">${esc(l.name)}</td></tr>` : `<tr class="${+l.cur_qty && cum ? 'hl' : ''}"><td>${++n}</td><td class="nm">${esc(l.name)}</td><td>${esc(l.unit || '')}</td><td>${nf(l.rate)}</td>${cum ? `<td>${nf(l.prev_qty)}</td>` : ''}<td class="red">${+l.cur_qty ? nf(l.cur_qty) : '-'}</td>${cum ? `<td>${nf(+l.prev_qty + +l.cur_qty)}</td>` : ''}<td>${Math.round(l.pct * 100)}%</td><td><b>${nf(lnVal(l), 0)}</b></td><td class="nt">${esc(l.notes || '')}</td></tr>`).join(''); })()}
       </tbody></table><table class="tt"><tr><th>إجمالي ${ICAT[c]}</th><td>${nf(cum ? (c === 'contract' ? T.cumContract : T.cumDesign) : T[c], 0)}</td></tr>${cum ? `<tr><th class="red">إجمالي الأعمال السابقة</th><td class="red">${nf(c === 'contract' ? T.prevContract : T.prevDesign, 0)}</td></tr><tr><th class="red">إجمالي الأعمال الحالية</th><td class="red">${nf(T[c], 0)}</td></tr>` : ''}</table>${sig}</section>`; };
   const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(p.name)} – ${esc(inv.title || '')}</title><base href="${location.href.split('#')[0]}"><style>
-  @page{size:A3 landscape;margin:12mm}body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#111;margin:0;font-size:12px}section{page-break-after:always;padding:4mm}
+  @page{size:A4 landscape;margin:10mm}body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#111;margin:0;font-size:12px}section{page-break-after:always;padding:4mm}
   .logo .lk{display:none}.logo img{height:46px}.ph{display:flex;justify-content:space-between;align-items:flex-start}.meta td{padding:1px 6px;font-size:13px}.meta td:first-child{font-weight:700}
   .ttl{text-align:center;font-size:17px;margin:6px 0 10px;text-decoration:underline}.red{color:#c00}
   table.g{width:100%;border-collapse:collapse}table.g th{background:#203864;color:#fff;padding:6px 4px;font-size:12px;border:1px solid #203864}table.g td{border:1px solid #999;padding:3px 5px;text-align:center}
   table.g td.nm{text-align:right;white-space:pre-wrap;max-width:520px}table.g td.nt{text-align:right;font-size:11px}table.g tr.head1 td{background:#fbe5d6;font-weight:700;text-align:right;font-size:13px}table.g tr.head2 td{background:#d9d9d9;font-weight:700;text-align:right}table.g tr.hl td{background:#dce6f1}
   table.tt{margin-top:6px;border-collapse:collapse}table.tt th{background:#203864;color:#fff;padding:4px 10px;text-align:right}table.tt th.red,table.tt td.red{background:none;color:#c00}table.tt td{padding:4px 10px;font-weight:700}
-  .sig{display:flex;justify-content:space-around;margin-top:22px;font-weight:700}.cover{display:flex;flex-direction:column;justify-content:center;height:250mm}.cover table{margin:0 auto;font-size:28px;font-weight:700}.cover td{padding:12px 40px}
+  .sig{display:flex;justify-content:space-around;margin-top:22px;font-weight:700}.cover{display:flex;flex-direction:column;justify-content:center;height:165mm}.cover table{margin:0 auto;font-size:28px;font-weight:700}.cover td{padding:12px 40px}
   table.sm{width:100%;border-collapse:collapse;margin-top:30mm}table.sm th{background:#203864;color:#fff;padding:5px;border:1px solid #fff}table.sm td{border:1px solid #333;padding:5px;text-align:center}table.sm td:first-child{text-align:right}table.sm tr.tot td{font-weight:700}table.sm tr.tot td:first-child{color:#c00}
   table.pay{margin:14px 0 0 auto;border-collapse:collapse;font-size:14px}table.pay th{background:#203864;color:#fff;padding:5px 10px}table.pay td{border:1px solid #333;padding:5px 12px;text-align:center}table.pay td:first-child{text-align:right;font-weight:700}table.pay tr.net td{background:#b4c6e7;color:#c00;font-size:18px;font-weight:700}
   </style></head><body>
