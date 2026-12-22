@@ -20,6 +20,10 @@ const CSS = `
 :is(.sl,.adlg) .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-inline-end:5px}
 .sl .pipe{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:10px 0}.sl .pipe button{border:1px solid var(--line);border-top:4px solid var(--c);border-radius:10px;padding:6px;background:var(--card);font:inherit;color:inherit;cursor:pointer;text-align:center;min-height:0}
 .sl .pipe button b{display:block;font-size:22px}.sl .pipe button span{font-size:12px;color:var(--mut)}.sl .pipe button.on{outline:2px solid var(--acc)}
+.sl .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}.sl .mcard{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0;overflow:hidden;cursor:pointer;font:inherit;color:inherit;text-align:right;min-height:0}
+.sl .mcard img,.sl .mcard .mph{width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff;border-bottom:1px solid var(--line)}.sl .mcard .mph{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:40px;background:var(--acc2)}.sl .mcard .mph small{font-size:11px;color:var(--mut)}
+.sl .mcard .mct{display:flex;flex-direction:column;gap:2px;padding:8px 10px;font-size:13px}.sl .mcard .mct .ok{color:var(--ok)}
+.adlg .uplans{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px}.adlg .uplans a{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden;color:inherit;text-decoration:none;background:#fff}.adlg .uplans img{width:100%;max-height:300px;object-fit:contain}.adlg .uplans small{padding:4px 8px;color:#5b6b7a;background:var(--card)}
 .sl .lrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-inline-start:4px solid var(--c);border-radius:10px;padding:8px 10px;background:var(--card);cursor:pointer}
 .sl .lrow .lm{flex:1;min-width:180px}:is(.sl,.adlg) .due{color:var(--bad);font-weight:700}:is(.sl,.adlg) .soon{color:var(--warn);font-weight:700}
 :is(.sl,.adlg) .pbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}:is(.sl,.adlg) .pbox div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}:is(.sl,.adlg) .pbox b{display:block;font-size:18px;font-variant-numeric:tabular-nums}:is(.sl,.adlg) .pbox span{font-size:12px;color:var(--mut)}
@@ -54,7 +58,8 @@ export async function mount(root, ctx) {
     const R = await Promise.all([q('sales_projects').order('sort').order('created_at'), q('sales_units').order('sort').order('code'), q('sales_plans').order('sort'), CAN_SELL ? q('sales_leads').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }), q('sales_deals').order('created_at', { ascending: false }), q('sales_installments').order('due_date'), q('sales_payments').order('paid_on'), sb.rpc('sales_team')]);
     const e = R.find(x => x.error); if (e) { root.innerHTML = `<div class="note">${esc(e.error.message)}</div>`; return false; }
     const [p, u, pl, l, d, i, py, tm] = R.map(x => x.data || []);
-    D = { P: p, U: u, PL: pl, L: l, D: d, I: i, PY: py, T: tm };
+    D = { P: p, U: u, PL: pl, L: l, D: d, I: i, PY: py, T: tm, M: [] };
+    const mm = await sb.from('sales_media').select('*').order('sort').order('created_at'); D.M = mm.data || [];
     if (!V.proj || !p.some(x => x.id === V.proj)) V.proj = p.length === 1 ? p[0].id : '';
     return true;
   }
@@ -98,15 +103,15 @@ export async function mount(root, ctx) {
     const U = D.U.filter(inP), Dl = D.D.filter(inP), L = D.L.filter(x => !V.proj || !x.project_id || x.project_id === V.proj);
     const fu = D.L.filter(x => !['won', 'lost'].includes(x.status) && x.next_date && x.next_date <= today()).length;
     const lateN = Dl.filter(x => x.status !== 'cancelled' && dealBal(x).late > 0.5).length, pend = Dl.filter(x => x.status === 'pending').length;
-    const tabs = [['dash', '📊 لوحة المبيعات'], ['inv', `🏢 الإنفنتوري (${U.filter(x => x.status === 'available').length}/${U.length})`], CAN_SELL && ['leads', `👥 العملاء${fu ? ` <span class="badge">${fu}</span>` : ` (${L.filter(x => !['won', 'lost'].includes(x.status)).length})`}`], ['deals', `📝 الحجوزات والعقود${pend && MGR ? ` <span class="badge">${pend}</span>` : ` (${Dl.filter(x => x.status !== 'cancelled').length})`}`], ['coll', `💰 التحصيل${lateN ? ` <span class="badge">${lateN}</span>` : ''}`], !OWN && ['comm', '💼 العمولات'], ['set', MGR ? '⚙️ الأسعار والإعدادات' : '📋 قائمة الأسعار']].filter(Boolean);
+    const tabs = [['dash', '📊 لوحة المبيعات'], ['inv', `🏢 الإنفنتوري (${U.filter(x => x.status === 'available').length}/${U.length})`], CAN_SELL && ['leads', `👥 العملاء${fu ? ` <span class="badge">${fu}</span>` : ` (${L.filter(x => !['won', 'lost'].includes(x.status)).length})`}`], ['deals', `📝 الحجوزات والعقود${pend && MGR ? ` <span class="badge">${pend}</span>` : ` (${Dl.filter(x => x.status !== 'cancelled').length})`}`], ['coll', `💰 التحصيل${lateN ? ` <span class="badge">${lateN}</span>` : ''}`], !OWN && ['comm', '💼 العمولات'], ['media', `📐 البروشور والمساقط${V.proj ? ` (${(D.M || []).filter(m => m.project_id === V.proj).length})` : ''}`], ['set', MGR ? '⚙️ الأسعار والإعدادات' : '📋 قائمة الأسعار']].filter(Boolean);
     if (!tabs.some(t => t[0] === V.tab)) V.tab = 'inv';
-    const body = { dash: dashPane, inv: invPane, leads: leadsPane, deals: dealsPane, coll: collPane, comm: commPane, set: setPane }[V.tab]();
+    const body = { dash: dashPane, inv: invPane, leads: leadsPane, deals: dealsPane, coll: collPane, comm: commPane, set: setPane, media: mediaPane }[V.tab]();
     root.innerHTML = `<div class="sl"><div class="sttabs" style="margin-top:0"><div class="seg">${P.length > 1 ? `<button type="button" data-proj="" class="${!V.proj ? 'on' : ''}">كل المشروعات</button>` : ''}${P.map(x => `<button type="button" data-proj="${x.id}" class="${V.proj === x.id ? 'on' : ''}">${esc(x.name)}</button>`).join('')}${MGR ? '<button type="button" id="pAdd">+ مشروع</button>' : ''}</div></div>
       <div class="sttabs"><div class="seg">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" class="${V.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div style="margin-top:12px">${body}</div></div>`;
     root.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => { V.proj = b.dataset.proj; draw(); });
     root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; draw(); });
     const pa = root.querySelector('#pAdd'); if (pa) pa.onclick = () => projDlg({});
-    ({ inv: bindInv, leads: bindLeads, set: bindSet }[V.tab] || (() => {}))();
+    ({ inv: bindInv, leads: bindLeads, set: bindSet, media: bindMedia }[V.tab] || (() => {}))();
     root.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => unitDlg(uOf(b.dataset.unit)));
     root.querySelectorAll('[data-deal]').forEach(b => b.onclick = e => { if (e.target.closest('a,button[data-pay]')) return; dealDlg(dOf(b.dataset.deal)); });
     root.querySelectorAll('[data-lead]').forEach(b => b.onclick = e => { if (e.target.closest('a')) return; leadDlg(lOf(b.dataset.lead)); });
@@ -197,6 +202,115 @@ export async function mount(root, ctx) {
     toast('اتستورد'); reload();
   }
 
+  /* ---------- المواد التسويقية: البروشور والمساقط ومطابقتها بالوحدات ---------- */
+  const MK = { brochure: ['📘', 'بروشور'], plan: ['📐', 'مسقط وحدة'], render: ['🖼', 'صورة / ريندر'], other: ['📄', 'صفحة / أخرى'] };
+  const mUrl = p => p ? sb.storage.from('sales-media').getPublicUrl(p).data.publicUrl : '';
+  const mImg = m => mUrl(m.thumb_path || (/^image\//.test(m.mime || '') ? m.path : ''));
+  const nrm = s => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s_\-.]+/g, '');
+  const wild = pat => new RegExp('^' + nrm(pat).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+  function mScore(m, u) {
+    if (m.project_id !== u.project_id || !['plan', 'render', 'other'].includes(m.kind)) return 0;
+    const cs = (m.m_codes || []).filter(Boolean);
+    if (cs.length) return cs.some(c => wild(c).test(nrm(u.code))) ? 10 : 0;
+    const fs = [['m_building', 'building'], ['m_floor', 'floor'], ['m_utype', 'utype']].filter(([k]) => m[k]);
+    if (!fs.length) return 0;
+    return fs.every(([k, f]) => m[k].split(/[،,]/).some(v => nrm(v) === nrm(u[f]))) ? fs.length : 0;
+  }
+  const mediaOf = u => (D.M || []).map(m => [m, mScore(m, u)]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || (a[0].kind === 'plan' ? -1 : 1) || a[0].sort - b[0].sort).map(x => x[0]);
+  const plansFor = u => { const all = mediaOf(u), pl = all.filter(m => m.kind === 'plan'); if (!pl.length) return all.slice(0, 2); const top = mScore(pl[0], u); return [...pl.filter(m => mScore(m, u) === top), ...all.filter(m => m.kind === 'render').slice(0, 2)]; };
+  const unitsOf = m => D.U.filter(u => mScore(m, u));
+  const brochureOf = pid => (D.M || []).find(m => m.project_id === pid && m.kind === 'brochure');
+  const mRule = m => (m.m_codes || []).length ? 'وحدات: ' + m.m_codes.join('، ') : [m.m_building, m.m_floor && 'الدور ' + m.m_floor, m.m_utype].filter(Boolean).join(' · ');
+  async function pdfLib() {
+    if (window.pdfjsLib) return window.pdfjsLib; const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    await new Promise((ok, er) => { const s = document.createElement('script'); s.src = base + 'pdf.min.js'; s.onload = ok; s.onerror = er; document.head.append(s); });
+    try { const t = await (await fetch(base + 'pdf.worker.min.js')).text(); pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type: 'text/javascript' })); } catch { pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; }
+    return pdfjsLib;
+  }
+  async function pdfPages(file, onp) {
+    const L = await pdfLib(), doc = await L.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+    for (let i = 1; i <= doc.numPages; i++) { onp?.(i, doc.numPages); const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), sc = Math.min(2.5, 1800 / Math.max(v0.width, v0.height)), vp = pg.getViewport({ scale: sc });
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: cx, viewport: vp }).promise; out.push(await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.86))); }
+    return out;
+  }
+  const upFile = async (blob, ext, ctype) => { const p = `${V.proj}/${crypto.randomUUID()}.${ext}`; const { error } = await sb.storage.from('sales-media').upload(p, blob, { contentType: ctype, upsert: false }); if (error) throw error; return p; };
+  function guess(name, pid) {
+    const n = nrm(name.replace(/\.[a-z0-9]+$/i, '')), U = D.U.filter(u => u.project_id === pid), codes = U.filter(u => n.includes(nrm(u.code))).map(u => u.code);
+    if (codes.length) return { m_codes: codes };
+    const pick = f => [...new Set(U.map(u => u[f]).filter(Boolean))].sort((a, b) => b.length - a.length).find(v => n.includes(nrm(v))) || null;
+    const g = { m_utype: pick('utype'), m_building: pick('building'), m_floor: null };
+    return g.m_utype || g.m_building ? g : {};
+  }
+  function mediaPane() {
+    if (!V.proj) return '<p class="mut">اختار مشروع من فوق علشان تشوف المواد التسويقية بتاعته.</p>';
+    const M = (D.M || []).filter(m => m.project_id === V.proj), U = D.U.filter(inP), noPlan = U.filter(u => !mediaOf(u).some(m => m.kind === 'plan')), k = V.mk ?? '';
+    const L = M.filter(m => !k || m.kind === k), card = m => { const im = mImg(m), n = ['brochure'].includes(m.kind) ? 0 : unitsOf(m).length;
+      return `<button type="button" class="mcard" data-med="${m.id}">${im ? `<img loading="lazy" src="${esc(im)}" alt="">` : `<div class="mph">${MK[m.kind][0]}<small>${esc((m.mime || '').split('/').pop() || '')}</small></div>`}<div class="mct"><b>${esc(m.title || MK[m.kind][1])}</b><span class="mut">${MK[m.kind][0]} ${MK[m.kind][1]}${m.page_no ? ' · ص ' + m.page_no : ''}</span>${m.kind !== 'brochure' ? `<span class="${n ? 'ok' : 'mut'}">${n ? `مربوط بـ ${n} وحدة` : 'مش مربوط بوحدات'}</span>${mRule(m) ? `<small class="mut">${esc(mRule(m))}</small>` : ''}` : ''}</div></button>`; };
+    return `<div class="acts" style="margin-top:0"><div class="chips" style="margin:0">${[['', 'الكل'], ...Object.entries(MK).map(([a, [i, l]]) => [a, i + ' ' + l])].map(([a, l]) => `<button type="button" class="chip${k === a ? ' on' : ''}" data-mk="${a}">${l}<i>${M.filter(m => !a || m.kind === a).length}</i></button>`).join('')}</div><span style="flex:1"></span>${MGR ? '<button type="button" class="p" id="mUp">⬆ رفع ملفات</button>' : ''}</div>
+      <div class="note" style="margin:10px 0">${U.length ? (noPlan.length ? `⚠️ <b>${noPlan.length}</b> وحدة من ${U.length} لسه ملهاش مسقط: <span class="mut">${noPlan.slice(0, 30).map(u => esc(u.code)).join('، ')}${noPlan.length > 30 ? '…' : ''}</span>` : `✅ كل الوحدات (${U.length}) مربوطة بمساقط.`) : 'مفيش وحدات في المشروع لسه.'}${MGR ? ' <span class="mut">— اضغط على أي ملف وحدد هو لأي نوع / مبنى / دور، أو اكتب أرقام الوحدات (ينفع * زي B2-?02).</span>' : ''}</div>
+      ${L.length ? `<div class="mgrid">${L.map(card).join('')}</div>` : `<p class="mut">مفيش ملفات${MGR ? ' – ارفع البروشور (PDF) أو صور المساقط. الـ PDF بيتقسم صفحات تلقائي وتقدر تربط كل صفحة بنوع الوحدة بتاعها.' : '.'}</p>`}`;
+  }
+  function bindMedia() {
+    root.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => { V.mk = b.dataset.mk; draw(); });
+    root.querySelectorAll('[data-med]').forEach(b => b.onclick = () => medDlg((D.M || []).find(m => m.id === b.dataset.med)));
+    const u = root.querySelector('#mUp'); if (u) u.onclick = upDlg;
+  }
+  const ruleFields = (m, pid) => { const U = D.U.filter(u => u.project_id === pid), o = f => [...new Set(U.map(u => u[f]).filter(Boolean))], sel = (n, l, f) => `<label>${l}<select name="${n}"><option value="">— أي —</option>${o(f).map(v => `<option${m[n] === v ? ' selected' : ''}>${esc(v)}</option>`).join('')}${m[n] && !o(f).includes(m[n]) ? `<option selected>${esc(m[n])}</option>` : ''}</select></label>`;
+    return `${sel('m_utype', 'نوع الوحدة', 'utype')}${sel('m_building', 'المبنى', 'building')}${sel('m_floor', 'الدور', 'floor')}<label class="wide">أو أرقام وحدات محددة <small class="mut">(افصل بفاصلة، وينفع * و ?)</small><input name="m_codes" value="${esc((m.m_codes || []).join('، '))}" placeholder="B2-102، B2-?06، T-*"></label><div class="wide mut" id="mPrev" style="font-size:13px"></div>`; };
+  const ruleRead = f => ({ m_utype: f.m_utype.value || null, m_building: f.m_building.value || null, m_floor: f.m_floor.value || null, m_codes: f.m_codes.value.split(/[،,\n]/).map(s => s.trim()).filter(Boolean) });
+  const rulePrev = (f, pid, kind) => { const box = f.querySelector('#mPrev'); if (!box) return; const go = () => { if (f.kind && ['brochure'].includes(f.kind.value)) { box.textContent = 'البروشور بيتبعت مع كل عروض المشروع.'; return; } const m = { project_id: pid, kind: f.kind?.value || kind, ...ruleRead(f) }, us = D.U.filter(u => mScore(m, u)); box.innerHTML = us.length ? `هيتربط بـ <b>${us.length}</b> وحدة: ${us.slice(0, 40).map(u => esc(u.code)).join('، ')}${us.length > 40 ? '…' : ''}` : 'مش هيتربط بأي وحدة لسه.'; }; f.addEventListener('input', go); f.addEventListener('change', go); go(); };
+  function upDlg() {
+    const pid = V.proj, [d, close] = dlg(`${dh('رفع مواد تسويقية', esc(pOf(pid).name))}<form class="grid" style="margin-top:12px">
+      <label>نوع الملفات<select name="kind">${Object.entries(MK).map(([k, [i, l]]) => `<option value="${k}"${k === 'plan' ? ' selected' : ''}>${i} ${l}</option>`).join('')}</select></label>
+      <label class="wide">الملفات (صور أو PDF – ممكن كذا ملف مرة واحدة)<input type="file" name="files" multiple required accept="image/*,application/pdf"></label>
+      <label class="wide" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="split" checked style="width:auto;min-height:0"> قسّم الـ PDF صفحات (كل صفحة تتربط بوحدات لوحدها)</label>
+      <div class="wide note" style="font-size:13px">لو اسم الملف فيه رقم وحدة أو نوعها (مثلاً «B2-102.jpg» أو «غرفتين نوم.png») هيتربط تلقائي. أو حدد الربط هنا لكل الملفات:</div>
+      ${ruleFields({}, pid)}
+      <div class="wide mut" id="mProg"></div><div class="acts wide"><button class="p">رفع</button></div></form>`);
+    const f = d.querySelector('form'), pr = d.querySelector('#mProg'); rulePrev(f, pid, 'plan');
+    f.onsubmit = async e => { e.preventDefault(); const btn = f.querySelector('button.p'); btn.disabled = true; const kind = f.kind.value, R = ruleRead(f), manual = R.m_utype || R.m_building || R.m_floor || R.m_codes.length; let n = 0;
+      try { for (const file of f.files.files) { const isPdf = /pdf/.test(file.type) || /\.pdf$/i.test(file.name), title = file.name.replace(/\.[a-z0-9]+$/i, ''), rule = kind === 'brochure' ? {} : manual ? R : guess(file.name, pid);
+          pr.textContent = `جاري رفع ${file.name}…`; const path = await upFile(file, (file.name.split('.').pop() || 'bin').toLowerCase(), file.type || (isPdf ? 'application/pdf' : 'application/octet-stream'));
+          let pages = []; if (isPdf) { try { pages = await pdfPages(file, (i, t) => pr.textContent = `${file.name}: تجهيز صفحة ${i} من ${t}…`); } catch (x) { console.warn(x); } }
+          const thumb = pages[0] ? await upFile(pages[0], 'jpg', 'image/jpeg') : null;
+          const { data: row, error } = await sb.from('sales_media').insert({ project_id: pid, kind, title, path, mime: file.type || (isPdf ? 'application/pdf' : null), thumb_path: thumb, sort: (D.M || []).length + n, ...(pages.length > 1 && f.split.checked ? {} : rule) }).select().single(); if (error) throw error; n++;
+          if (pages.length > 1 && f.split.checked) { const kids = []; for (let i = 0; i < pages.length; i++) { pr.textContent = `${file.name}: رفع صفحة ${i + 1} من ${pages.length}…`; const p = await upFile(pages[i], 'jpg', 'image/jpeg'); kids.push({ project_id: pid, kind: kind === 'brochure' ? 'other' : kind, title: `${title} – صفحة ${i + 1}`, path: p, mime: 'image/jpeg', src_id: row.id, page_no: i + 1, sort: (D.M || []).length + n + i, ...(kind === 'brochure' ? {} : rule) }); }
+            const { error: e2 } = await sb.from('sales_media').insert(kids); if (e2) throw e2; n += kids.length; } }
+        close(); toast(`اترفع ${n} ملف`); await reload();
+      } catch (x) { btn.disabled = false; pr.textContent = ''; toast(x.message || String(x)); } };
+  }
+  function medDlg(m) {
+    const im = mImg(m), url = mUrl(m.path), us = unitsOf(m);
+    const [d, close] = dlg(`${dh(`${MK[m.kind][0]} ${esc(m.title || MK[m.kind][1])}`, `${MK[m.kind][1]}${m.page_no ? ' · صفحة ' + m.page_no : ''}`)}
+      ${im ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(im)}" alt="" style="width:100%;max-height:60vh;object-fit:contain;border:1px solid var(--line);border-radius:10px;margin-top:10px;background:#fff"></a>` : ''}
+      ${MGR ? `<form class="grid" style="margin-top:12px"><label class="wide">العنوان<input name="title" value="${esc(m.title || '')}"></label><label>النوع<select name="kind">${Object.entries(MK).map(([k, [i, l]]) => `<option value="${k}"${m.kind === k ? ' selected' : ''}>${i} ${l}</option>`).join('')}</select></label>${ruleFields(m, m.project_id)}
+        <div class="acts wide"><button class="p">حفظ الربط</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">فتح الملف</a><button type="button" class="danger" id="mDel">حذف</button></div></form>`
+      : `<p class="mut">${us.length ? 'الوحدات: ' + us.map(u => esc(u.code)).join('، ') : ''}</p><div class="acts"><a class="btn p" href="${esc(url)}" target="_blank" rel="noopener">فتح الملف</a></div>`}`, true);
+    const f = d.querySelector('form'); if (!f) return; rulePrev(f, m.project_id, m.kind);
+    f.onsubmit = async e => { e.preventDefault(); const { error } = await sb.from('sales_media').update({ title: f.title.value.trim() || null, kind: f.kind.value, ...(f.kind.value === 'brochure' ? { m_utype: null, m_building: null, m_floor: null, m_codes: [] } : ruleRead(f)) }).eq('id', m.id); if (error) return toast(error.message); close(); toast('اتحفظ'); reload(); };
+    d.querySelector('#mDel').onclick = async () => { const kids = (D.M || []).filter(x => x.src_id === m.id); if (!confirm(`حذف الملف${kids.length ? ` و${kids.length} صفحة متقسمة منه` : ''}؟`)) return;
+      const paths = [m, ...kids].flatMap(x => [x.path, x.thumb_path]).filter(Boolean); const { error } = await sb.from('sales_media').delete().eq('id', m.id); if (error) return toast(error.message); await sb.storage.from('sales-media').remove([...new Set(paths)]); close(); reload(); };
+  }
+  function printOffer(u, offer) {
+    const p = pOf(u.project_id), pics = plansFor(u), br = brochureOf(u.project_id), w = window.open('', '_blank'); if (!w) return toast('اسمح بفتح النوافذ المنبثقة');
+    const row = (l, v) => v ? `<tr><th>${l}</th><td>${v}</td></tr>` : '';
+    w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>عرض ${esc(p.name)} – ${esc(u.code)}</title><style>
+      body{font-family:"IBM Plex Sans Arabic",Tahoma,Arial,sans-serif;color:#1b2433;margin:0;padding:14mm 14mm 10mm;font-size:13px}h1{margin:0;font-size:22px;color:#1F3A5F}.sub{color:#5b6b7a;margin:2px 0 14px}
+      .top{display:grid;grid-template-columns:1fr 1.35fr;gap:16px;align-items:start}table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;border-bottom:1px solid #e3e8ef;text-align:right}th{color:#5b6b7a;font-weight:500;width:38%}
+      .plan{border:1px solid #d6dde7;border-radius:10px;padding:6px;text-align:center;break-inside:avoid}.plan img{max-width:100%;max-height:120mm;object-fit:contain}.plan small{display:block;color:#5b6b7a}
+      h2{font-size:15px;color:#fff;background:#1F3A5F;padding:6px 10px;border-radius:6px;margin:16px 0 8px}.pl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:8px}.pl div{border:1px solid #d6dde7;border-radius:8px;padding:6px 10px}.pl b{display:block;font-size:16px}.pl span{color:#5b6b7a;font-size:12px}
+      .more{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ft{margin-top:14px;color:#5b6b7a;font-size:11px;border-top:1px solid #e3e8ef;padding-top:6px}a{color:#1F3A5F}@page{size:A4;margin:0}</style></head><body>
+      <h1>${esc(p.name)}</h1><div class="sub">${esc(p.location || '')}${p.location ? ' · ' : ''}عرض وحدة ${esc(u.code)} · ${fd(today())}</div>
+      <div class="top"><table>${row('رقم الوحدة', `<b>${esc(u.code)}</b>`)}${row('النوع', esc(u.utype || ''))}${row('المبنى', esc(u.building || ''))}${row('الدور', esc(u.floor || ''))}${row('المساحة', nf(u.area, 1) + ' م2')}${+u.garden_area ? row('مساحة خارجية', nf(u.garden_area, 1) + ' م2') : ''}${+u.roof_area ? row('روف', nf(u.roof_area, 1) + ' م2') : ''}${u.rooms ? row('عدد الغرف', u.rooms) : ''}${row('الإطلالة', esc(u.view || ''))}${row('السعر', `<b>${nf(u.price)} ج</b>`)}</table>
+        ${pics[0] ? `<div class="plan"><img src="${esc(mImg(pics[0]) || mUrl(pics[0].path))}" alt=""><small>${esc(pics[0].title || '')}</small></div>` : '<div></div>'}</div>
+      <h2>خطط السداد</h2>${offer.map(o => `<b>${esc(o.pl.name)} – ${nf(o.pr)} ج</b><div class="pl">${+o.pl.down_pct < 100 ? `<div><span>المقدم (${nf(o.pl.down_pct)}%)</span><b>${nf(o.dn)}</b></div><div><span>${o.ins.length} قسط كل ${o.pl.every_months} شهور</span><b>${nf(o.ins[0]?.amount || 0)}</b></div>` : `<div><span>خصم الكاش</span><b>${nf(o.pl.discount_pct)}%</b></div>`}${o.mt ? `<div><span>وديعة صيانة ${nf(o.pl.maint_pct)}%</span><b>${nf(o.mt.amount)}</b></div>` : ''}</div>`).join('')}
+      ${pics.length > 1 ? `<div class="more">${pics.slice(1, 3).map(m => `<div class="plan"><img src="${esc(mImg(m) || mUrl(m.path))}" alt=""><small>${esc(m.title || '')}</small></div>`).join('')}</div>` : ''}
+      <div class="ft">الأسعار سارية من تاريخ العرض وقابلة للتغيير حتى توقيع الحجز.${br ? ` · البروشور: <a href="${esc(mUrl(br.path))}">${esc(mUrl(br.path))}</a>` : ''}</div>
+      <script>Promise.all([...document.images].map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>setTimeout(()=>print(),300))<\/script></body></html>`);
+    w.document.close();
+  }
+
   /* ---------- نافذة ---------- */
   function dlg(html, wide) {
     const d = document.createElement('dialog'); d.className = 'adlg' + (wide ? ' wide' : ''); d.innerHTML = html; document.body.append(d); d.showModal();
@@ -209,13 +323,16 @@ export async function mount(root, ctx) {
     const p = pOf(u.project_id), pls = plansOf(u.project_id), dl = D.D.find(x => x.unit_id === u.id && x.status !== 'cancelled'), s = UST[u.status];
     const offer = pls.map(pl => { const pr = priceBy(+u.price, pl, 0), sc = schedule(pr, pl, p, today()), dn = sc.filter(r => ['reserve', 'down'].includes(r.kind)).reduce((a, r) => a + r.amount, 0), ins = sc.filter(r => r.kind === 'inst'), mt = sc.find(r => r.kind === 'maint');
       return { pl, pr, dn, ins, mt, txt: `${pl.name}: ${nf(pr)} ج${+pl.down_pct < 100 ? ` – مقدم ${nf(dn)} و${ins.length} قسط ${nf(ins[0]?.amount || 0)} كل ${pl.every_months} شهور` : ''}${mt ? ` + وديعة صيانة ${nf(mt.amount)}` : ''}` }; });
-    const msg = `${p.name} – وحدة ${u.code}\n${u.utype || ''}${u.floor ? ' · الدور ' + u.floor : ''} · ${nf(u.area, 1)} م2${+u.garden_area ? ` + ${nf(u.garden_area)} م2 خارجي` : ''}\n${u.view ? 'الإطلالة: ' + u.view + '\n' : ''}${offer.map(o => o.txt).join('\n')}`;
+    const pics = plansFor(u), br = brochureOf(u.project_id);
+    const msg = `${p.name} – وحدة ${u.code}\n${u.utype || ''}${u.floor ? ' · الدور ' + u.floor : ''} · ${nf(u.area, 1)} م2${+u.garden_area ? ` + ${nf(u.garden_area)} م2 خارجي` : ''}\n${u.view ? 'الإطلالة: ' + u.view + '\n' : ''}${offer.map(o => o.txt).join('\n')}${pics[0] ? '\nالمسقط: ' + mUrl(/^image\//.test(pics[0].mime || '') ? pics[0].path : pics[0].thumb_path || pics[0].path) : ''}${br ? '\nالبروشور: ' + mUrl(br.path) : ''}`;
     const [d, close] = dlg(`${dh(`${esc(u.code)} <span class="tag" style="color:${s[1]}">${s[0]}</span>`, `${esc(p.name)} · ${esc(u.building || '')}${u.floor ? ' · الدور ' + esc(u.floor) : ''}`)}
       <div class="pbox" style="margin-top:12px"><div><span>النوع</span><b>${esc(u.utype || '—')}</b></div><div><span>المساحة</span><b>${nf(u.area, 1)} م2</b>${+u.garden_area ? `<span>+ ${nf(u.garden_area)} م2 خارجي</span>` : ''}</div><div><span>السعر (قائمة)</span><b>${nf(u.price)}</b>${+u.area ? `<span>${nf(u.price / u.area)} ج/م2</span>` : ''}</div><div><span>الإطلالة</span><b style="font-size:14px">${esc(u.view || '—')}</b></div></div>
+      ${pics.length ? `<div class="uplans">${pics.map(m => `<a href="${esc(mUrl(m.path))}" target="_blank" rel="noopener" title="${esc(m.title || '')}"><img src="${esc(mImg(m) || mUrl(m.path))}" alt="${esc(m.title || '')}" loading="lazy"><small>${MK[m.kind][0]} ${esc(m.title || MK[m.kind][1])}</small></a>`).join('')}</div>` : MGR ? '<p class="mut" style="font-size:13px">📐 الوحدة دي ملهاش مسقط لسه – ارفعه من تبويب «البروشور والمساقط».</p>' : ''}
       ${u.notes ? `<p class="mut">${esc(u.notes)}</p>` : ''}
       ${offer.map(o => `<h4>${esc(o.pl.name)} – ${nf(o.pr)} ج</h4><div class="pbox">${+o.pl.down_pct < 100 ? `<div><span>المقدم (${nf(o.pl.down_pct)}%)</span><b>${nf(o.dn)}</b></div><div><span>${o.ins.length} قسط كل ${o.pl.every_months} شهور</span><b>${nf(o.ins[0]?.amount || 0)}</b></div>` : `<div><span>خصم الكاش</span><b>${nf(o.pl.discount_pct)}%</b></div>`}${o.mt ? `<div><span>وديعة صيانة ${nf(o.pl.maint_pct)}%</span><b>${nf(o.mt.amount)}</b></div>` : ''}</div>`).join('')}
       ${dl ? `<div class="note" style="cursor:pointer" id="toDeal">${DST[dl.status][0]} باسم <b>${esc(dl.client_name)}</b> · ${fd(dl.reserve_date)} – اضغط للتفاصيل</div>` : ''}
-      <div class="acts">${CAN_SELL && u.status === 'available' ? '<button class="p" id="res">حجز الوحدة</button>' : ''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 إرسال العرض واتساب</a><button type="button" id="cp">نسخ العرض</button>${MGR ? '<button type="button" id="ed">تعديل الوحدة</button>' : ''}</div>`);
+      <div class="acts">${CAN_SELL && u.status === 'available' ? '<button class="p" id="res">حجز الوحدة</button>' : ''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 إرسال العرض واتساب</a><button type="button" id="cp">نسخ العرض</button><button type="button" id="pOf">🖨 عرض PDF بالمسقط</button>${MGR ? '<button type="button" id="ed">تعديل الوحدة</button>' : ''}</div>`);
+    d.querySelector('#pOf').onclick = () => printOffer(u, offer);
     d.querySelector('#cp').onclick = () => navigator.clipboard?.writeText(msg).then(() => toast('اتنسخ'));
     const r = d.querySelector('#res'); if (r) r.onclick = () => { close(); dealNew(u); };
     const e = d.querySelector('#ed'); if (e) e.onclick = () => { close(); unitEdit(u); };
