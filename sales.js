@@ -216,7 +216,8 @@ export async function mount(root, ctx) {
     if (!fs.length) return 0;
     return fs.every(([k, f]) => m[k].split(/[،,]/).some(v => nrm(v) === nrm(u[f]))) ? fs.length : 0;
   }
-  const mediaOf = u => (D.M || []).map(m => [m, mScore(m, u)]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || (a[0].kind === 'plan' ? -1 : 1) || a[0].sort - b[0].sort).map(x => x[0]);
+  const KR = { plan: 0, render: 1, other: 2 };
+  const mediaOf = u => (D.M || []).map(m => [m, mScore(m, u)]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || (KR[a[0].kind] ?? 3) - (KR[b[0].kind] ?? 3) || (a[0].sort || 0) - (b[0].sort || 0)).map(x => x[0]);
   const plansFor = u => { const all = mediaOf(u), pl = all.filter(m => m.kind === 'plan'); return [...pl.slice(0, 4), ...all.filter(m => m.kind === 'render').slice(0, pl.length ? 2 : 3)]; };
   const bookOf = u => mediaOf(u).find(m => /pdf/.test(m.mime || ''));
   const unitsOf = m => D.U.filter(u => mScore(m, u));
