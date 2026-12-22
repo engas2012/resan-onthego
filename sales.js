@@ -204,7 +204,7 @@ export async function mount(root, ctx) {
 
   /* ---------- المواد التسويقية: البروشور والمساقط ومطابقتها بالوحدات ---------- */
   const MK = { brochure: ['📘', 'بروشور'], plan: ['📐', 'مسقط وحدة'], render: ['🖼', 'صورة / ريندر'], other: ['📄', 'صفحة / أخرى'] };
-  const mUrl = p => p ? sb.storage.from('sales-media').getPublicUrl(p).data.publicUrl : '';
+  const mUrl = p => !p ? '' : /^https?:/.test(p) ? p : p.startsWith('/') ? location.origin + p : sb.storage.from('sales-media').getPublicUrl(p).data.publicUrl;
   const mImg = m => mUrl(m.thumb_path || (/^image\//.test(m.mime || '') ? m.path : ''));
   const nrm = s => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s_\-.]+/g, '');
   const wild = pat => new RegExp('^' + nrm(pat).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
@@ -217,7 +217,8 @@ export async function mount(root, ctx) {
     return fs.every(([k, f]) => m[k].split(/[،,]/).some(v => nrm(v) === nrm(u[f]))) ? fs.length : 0;
   }
   const mediaOf = u => (D.M || []).map(m => [m, mScore(m, u)]).filter(x => x[1]).sort((a, b) => b[1] - a[1] || (a[0].kind === 'plan' ? -1 : 1) || a[0].sort - b[0].sort).map(x => x[0]);
-  const plansFor = u => { const all = mediaOf(u), pl = all.filter(m => m.kind === 'plan'); if (!pl.length) return all.slice(0, 2); const top = mScore(pl[0], u); return [...pl.filter(m => mScore(m, u) === top), ...all.filter(m => m.kind === 'render').slice(0, 2)]; };
+  const plansFor = u => { const all = mediaOf(u), pl = all.filter(m => m.kind === 'plan'); return [...pl.slice(0, 4), ...all.filter(m => m.kind === 'render').slice(0, pl.length ? 2 : 3)]; };
+  const bookOf = u => mediaOf(u).find(m => /pdf/.test(m.mime || ''));
   const unitsOf = m => D.U.filter(u => mScore(m, u));
   const brochureOf = pid => (D.M || []).find(m => m.project_id === pid && m.kind === 'brochure');
   const mRule = m => (m.m_codes || []).length ? 'وحدات: ' + m.m_codes.join('، ') : [m.m_building, m.m_floor && 'الدور ' + m.m_floor, m.m_utype].filter(Boolean).join(' · ');
@@ -323,8 +324,8 @@ export async function mount(root, ctx) {
     const p = pOf(u.project_id), pls = plansOf(u.project_id), dl = D.D.find(x => x.unit_id === u.id && x.status !== 'cancelled'), s = UST[u.status];
     const offer = pls.map(pl => { const pr = priceBy(+u.price, pl, 0), sc = schedule(pr, pl, p, today()), dn = sc.filter(r => ['reserve', 'down'].includes(r.kind)).reduce((a, r) => a + r.amount, 0), ins = sc.filter(r => r.kind === 'inst'), mt = sc.find(r => r.kind === 'maint');
       return { pl, pr, dn, ins, mt, txt: `${pl.name}: ${nf(pr)} ج${+pl.down_pct < 100 ? ` – مقدم ${nf(dn)} و${ins.length} قسط ${nf(ins[0]?.amount || 0)} كل ${pl.every_months} شهور` : ''}${mt ? ` + وديعة صيانة ${nf(mt.amount)}` : ''}` }; });
-    const pics = plansFor(u), br = brochureOf(u.project_id);
-    const msg = `${p.name} – وحدة ${u.code}\n${u.utype || ''}${u.floor ? ' · الدور ' + u.floor : ''} · ${nf(u.area, 1)} م2${+u.garden_area ? ` + ${nf(u.garden_area)} م2 خارجي` : ''}\n${u.view ? 'الإطلالة: ' + u.view + '\n' : ''}${offer.map(o => o.txt).join('\n')}${pics[0] ? '\nالمسقط: ' + mUrl(/^image\//.test(pics[0].mime || '') ? pics[0].path : pics[0].thumb_path || pics[0].path) : ''}${br ? '\nالبروشور: ' + mUrl(br.path) : ''}`;
+    const pics = plansFor(u), br = brochureOf(u.project_id), bk = bookOf(u);
+    const msg = `${p.name} – وحدة ${u.code}\n${u.utype || ''}${u.floor ? ' · الدور ' + u.floor : ''} · ${nf(u.area, 1)} م2${+u.garden_area ? ` + ${nf(u.garden_area)} م2 خارجي` : ''}\n${u.view ? 'الإطلالة: ' + u.view + '\n' : ''}${offer.map(o => o.txt).join('\n')}${pics[0] ? '\nالمسقط: ' + mUrl(/^image\//.test(pics[0].mime || '') ? pics[0].path : pics[0].thumb_path || pics[0].path) : ''}${bk ? '\nكتيب الوحدة: ' + mUrl(bk.path) : ''}${br ? '\nالبروشور: ' + mUrl(br.path) : ''}`;
     const [d, close] = dlg(`${dh(`${esc(u.code)} <span class="tag" style="color:${s[1]}">${s[0]}</span>`, `${esc(p.name)} · ${esc(u.building || '')}${u.floor ? ' · الدور ' + esc(u.floor) : ''}`)}
       <div class="pbox" style="margin-top:12px"><div><span>النوع</span><b>${esc(u.utype || '—')}</b></div><div><span>المساحة</span><b>${nf(u.area, 1)} م2</b>${+u.garden_area ? `<span>+ ${nf(u.garden_area)} م2 خارجي</span>` : ''}</div><div><span>السعر (قائمة)</span><b>${nf(u.price)}</b>${+u.area ? `<span>${nf(u.price / u.area)} ج/م2</span>` : ''}</div><div><span>الإطلالة</span><b style="font-size:14px">${esc(u.view || '—')}</b></div></div>
       ${pics.length ? `<div class="uplans">${pics.map(m => `<a href="${esc(mUrl(m.path))}" target="_blank" rel="noopener" title="${esc(m.title || '')}"><img src="${esc(mImg(m) || mUrl(m.path))}" alt="${esc(m.title || '')}" loading="lazy"><small>${MK[m.kind][0]} ${esc(m.title || MK[m.kind][1])}</small></a>`).join('')}</div>` : MGR ? '<p class="mut" style="font-size:13px">📐 الوحدة دي ملهاش مسقط لسه – ارفعه من تبويب «البروشور والمساقط».</p>' : ''}
