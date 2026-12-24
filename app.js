@@ -80,7 +80,7 @@ function renderLogin(msg = '') {
   ${msg ? `<div class="note">${esc(msg)}</div>` : ''}
   <label>الإيميل<input type="email" id="le" required autocomplete="username"></label>
   <label>الباسورد<input type="password" id="lp" required autocomplete="current-password"></label>
-  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.43.3</p></form>`;
+  <button class="p" type="submit">دخول</button><button type="button" id="forgot">نسيت الباسورد</button><p class="mut" style="margin:0;font-size:12px;text-align:center">إصدار 4.44.0</p></form>`;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
     const { data, error } = await S.sb.auth.signInWithPassword({ email: $('#le').value.trim(), password: $('#lp').value });
@@ -1506,7 +1506,7 @@ function matDlg(m0, done) {
   const itemOpts = (ph, b, cur) => '<option value="">— بدون بند محدد —</option>' + P.items.filter(i => +i.qty > 0 && (!ph || String(i.phase_n) === String(ph)) && (!b || i.building === b)).map(i => `<option value="${esc(i.id)}"${i.id === cur ? ' selected' : ''}>${esc(i.code + ' ' + i.name.slice(0, 55) + (i.building ? ' – ' + i.building : ''))}</option>`).join('');
   d.innerHTML = `<form id="mdF"><div class="dh"><h3 style="margin:0">${m0 ? 'تعديل خامة' : 'خامة جديدة'}</h3><button type="button" class="dx">✕</button></div><div class="grid">
   <label class="wide">اسم الخامة<input name="name" required value="${esc(m.name || '')}" placeholder="مثلاً: كابل 3×4 مم، شكاير لاصق سيراميك"></label>
-  <label class="wide">الوحدة<input name="unit" required list="unitL2" value="${esc(m.unit || '')}"><datalist id="unitL2">${UNITS.map(u => `<option value="${u}">`).join('')}</datalist><div class="uchips">${UNITS.slice(0, 12).map(u => `<button type="button" class="uchip${m.unit === u ? ' on' : ''}" data-u="${u}">${u}</button>`).join('')}</div></label>
+  <label class="wide">الوحدة<input name="unit" required list="unitL2" value="${esc(m.unit || '')}"><datalist id="unitL2">${uomList().map(u => `<option value="${u}">`).join('')}</datalist><div class="uchips">${uomList().slice(0, 12).map(u => `<button type="button" class="uchip${m.unit === u ? ' on' : ''}" data-u="${u}">${u}</button>`).join('')}</div></label>
   <div class="wide plcbox"><div class="tsub" style="margin:0 0 6px">📍 بتتركب فين؟ <small class="mut">(بيتملى تلقائي وقت الصرف، وتقدر تغيّره)</small></div><div class="grid" style="margin:0">
   <label>المرحلة<select name="ph"><option value="">—</option>${P.phaseProg.map(x => `<option value="${x.n}"${+m.phase_n === +x.n ? ' selected' : ''}>${x.n}. ${esc(x.name)}</option>`).join('')}</select></label>
   <label>المبنى<select name="bld"><option value="">—</option>${BLDS().map(b => `<option${m.building === b ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
@@ -1583,29 +1583,123 @@ function bindSup(re) {
     if (b.id === 'supAll') { b.disabled = true; let n = 0; for (const x of (S.supR || []).filter(x => x.status === 'pending' && x.invoice_no && x.material_id && !supFlags(x, P, S.supR).some(z => z[0] === 'bad'))) { if (!(await supApprove(x, 'approved'))) n++; } toast(`اتعتمد ${n} توريد`); return re(); } };
 }
 /* ---- store: Excel template/import & exports ---- */
-const MAT_HDR = ['اسم الخامة', 'الوحدة', 'رقم المرحلة', 'المبنى', 'كود البند', 'حد أدنى', 'مدة التوريد (يوم)', 'بتتخزن (نعم/لا)', 'أسماء تانية في التقارير', 'ملاحظات'];
-function matTemplate() {
-  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش – حدّث الصفحة'); const P = S.P, wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([MAT_HDR, ['مثال: لاصق سيراميك', 'شكارة', 5, BLDS()[0] || '', P.items.find(i => i.phase_n === 5)?.code || '', 20, 3, 'نعم', 'لاصق، مونة لاصقة', 'السطر ده مثال – امسحه أو سيبه، مش هيتسجل']]);
-  ws['!cols'] = [28, 10, 12, 20, 14, 10, 14, 14, 30, 30].map(w => ({ wch: w })); ws['!views'] = [{ RTL: true }]; XLSX.utils.book_append_sheet(wb, ws, 'الخامات');
-  const L = [['الوحدات المتاحة', '', 'رقم المرحلة', 'اسم المرحلة', '', 'المباني', '', 'كود البند', 'البند', 'المبنى']], U = UNITS, PH = P.phaseProg, B = BLDS(), I = P.items.filter(i => +i.qty > 0), n = Math.max(U.length, PH.length, B.length, I.length);
-  for (let k = 0; k < n; k++) L.push([U[k] || '', '', PH[k]?.n ?? '', PH[k]?.name || '', '', B[k] || '', '', I[k]?.code || '', I[k] ? I[k].name.slice(0, 80) : '', I[k]?.building || '']);
-  const ws2 = XLSX.utils.aoa_to_sheet(L); ws2['!cols'] = [16, 2, 12, 30, 2, 22, 2, 14, 60, 20].map(w => ({ wch: w })); ws2['!views'] = [{ RTL: true }]; XLSX.utils.book_append_sheet(wb, ws2, 'القوائم');
-  XLSX.writeFile(wb, `نموذج خامات المخزن – ${P.proj?.name || P.id}.xlsx`);
+/* ---- وحدات القياس (جدول uom مشترك لكل المشاريع) ---- */
+const uomList = () => (S.UOM && S.UOM.length ? S.UOM.map(u => u.name) : UNITS);
+async function loadUom(force) { if (S.UOM && !force) return S.UOM; const { data } = await S.sb.from('uom').select('*').order('sort').order('name'); S.UOM = data || []; return S.UOM; }
+async function addUom(name) { name = String(name || '').trim().replace(/\s+/g, ' '); if (!name) return null; if (uomList().some(u => normAr(u) === normAr(name))) return uomList().find(u => normAr(u) === normAr(name));
+  const { error } = await S.sb.from('uom').insert({ name, sort: 300 }); if (error && !/duplicate/i.test(error.message)) { toast(error.message); return null; } await loadUom(true); return name; }
+function uomDlg(done) {
+  const d = document.createElement('dialog'); d.className = 'adlg';
+  const draw = () => { d.innerHTML = `<div class="dh"><h3 style="margin:0">📏 وحدات القياس</h3><button type="button" class="dx">✕</button></div><p class="mut" style="margin:4px 0 10px;font-size:13px">القائمة دي مشتركة لكل المشاريع، وبتظهر في إدخال الخامات ونموذج الإكسل.</p>
+    <div class="uomgrid">${(S.UOM || []).map(u => `<span class="uomc">${esc(u.name)}${u.created_by && u.created_by === S.user?.id ? `<button type="button" data-ud="${u.id}" title="حذف">✕</button>` : ''}</span>`).join('')}</div>
+    <form id="uF" class="acts" style="margin-top:12px"><input name="n" required placeholder="وحدة جديدة… مثلاً: بكرة، شيكارة 25 كجم، م.ط مزدوج" style="flex:1;min-width:180px"><button class="p">+ إضافة</button></form>`;
+    d.querySelector('#uF').onsubmit = async e => { e.preventDefault(); const v = await addUom(e.target.n.value); if (v) { toast(`اتضافت «${v}»`); draw(); done && done(v); } }; };
+  draw(); document.body.append(d); d.showModal();
+  d.onclick = async e => { if (e.target === d || e.target.closest('.dx')) { d.close(); d.remove(); return; } const b = e.target.closest('[data-ud]'); if (b) { const u = S.UOM.find(x => String(x.id) === b.dataset.ud); if (!confirm(`حذف وحدة «${u.name}»؟`)) return; const { error } = await S.sb.from('uom').delete().eq('id', u.id); if (error) return toast(error.message); await loadUom(true); draw(); done && done(); } };
+}
+/* ---- إدخال الخامات: شاشة منظمة + نموذج إكسل + رفع بمعاينة ---- */
+const arDig = s => String(s ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, '');
+const numOr = (v, d) => { const s = arDig(v).trim(); if (s === '') return d; const n = +s; return isFinite(n) ? n : d; };
+const loadScript = src => new Promise((ok, er) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => er(new Error('مش قادر أحمّل ' + src)); document.head.append(s); });
+async function matTemplate(M) {
+  const P = S.P; toast('بيجهز النموذج…');
+  try { if (!window.ExcelJS) await loadScript('./vendor/exceljs.min.js'); const { buildMatTemplate } = await import('./mattpl.js'); await loadUom();
+    const items = P.items.filter(i => +i.qty > 0 || +i.est_qty > 0).map(i => ({ code: i.code, name: (i.group_name ? i.group_name + ' – ' : '') + i.name.slice(0, 90), building: i.building, phase_n: i.phase_n }));
+    const mats = (M || []).map(m => ({ ...m, item_code: m.item_id ? P.items.find(i => i.id === m.item_id)?.code : null }));
+    const wb = await buildMatTemplate(window.ExcelJS, { project: P.proj?.name || P.id, units: uomList(), phases: P.phaseProg.map(x => ({ n: x.n, name: x.name })), blds: BLDS(), items, mats, blank: 200 });
+    const buf = await wb.xlsx.writeBuffer(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = `نموذج خامات المخزن – ${P.proj?.name || P.id}.xlsx`; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+  } catch (e) { toast('حصلت مشكلة في تجهيز النموذج: ' + e.message); }
+}
+function matParseRows(A, M) {
+  const P = S.P, T = v => arDig(v ?? '').trim(), hi = A.findIndex(r => r.some(c => /اسم الخامة/.test(T(c)))); if (hi < 0) return { err: 'الملف مش على النموذج – مش لاقي عمود «اسم الخامة». نزّل النموذج واملاه.' };
+  const H = A[hi].map(c => T(c).replace(/\*/g, '').trim()), col = (...ks) => H.findIndex(h => ks.some(k => h.startsWith(k)));
+  const ix = { n: col('اسم الخامة'), u: col('الوحدة'), ph: col('المرحلة', 'رقم المرحلة'), b: col('المبنى'), it: col('البند', 'كود البند'), mn: col('حد أدنى'), ld: col('مدة التوريد'), st: col('بتتخزن'), al: col('أسماء تانية'), nt: col('ملاحظات') };
+  const U = uomList(), B = BLDS(), out = [], seen = new Set();
+  A.slice(hi + 1).forEach((r, k) => { const name = T(r[ix.n]).replace(/\s+/g, ' '); if (!name || /^مثال/.test(name)) return; const e = [], w = [];
+    let unit = T(r[ix.u]); const uu = U.find(x => normAr(x) === normAr(unit)); if (!unit) e.push('الوحدة فاضية'); else if (uu) unit = uu; else w.push(`وحدة جديدة «${unit}» هتتضاف`);
+    const code = ix.it >= 0 ? T(r[ix.it]).split(/\s+[–-]\s+/)[0].trim() : '', it = code ? P.items.find(i => i.code === code || i.id === code) : null; if (code && !it) e.push(`كود البند ${code} مش موجود`);
+    const phT = ix.ph >= 0 ? T(r[ix.ph]) : '', phM = phT.match(/^(\d+)/), ph = phM ? +phM[1] : phT ? P.phaseProg.find(x => normAr(x.name) === normAr(phT))?.n : null; if (phT && (!ph || !P.phaseProg.some(x => +x.n === +ph))) e.push(`المرحلة «${phT}» مش موجودة في المشروع`);
+    let bld = ix.b >= 0 ? T(r[ix.b]) : ''; if (bld) { const bb = B.find(x => normAr(x) === normAr(bld)); if (bb) bld = bb; else w.push(`المبنى «${bld}» مش في المقايسة`); }
+    if (it && bld && it.building && normAr(it.building) !== normAr(bld)) w.push(`البند ${it.code} تبع «${it.building}» مش «${bld}»`);
+    const key = normAr(name); if (seen.has(key)) e.push('الاسم متكرر في الملف'); seen.add(key);
+    const row = { name, unit, phase_n: ph || it?.phase_n || null, building: bld || it?.building || null, item_id: it?.id || null, min_stock: Math.max(0, numOr(r[ix.mn], 0)), lead_days: Math.round(Math.max(0, numOr(r[ix.ld], 3))), stocked: !/^(لا|no|n|0|false)$/i.test(T(r[ix.st])), aliases: ix.al >= 0 ? T(r[ix.al]).split(/[،,;\n]/).map(x => x.trim()).filter(Boolean) : [], note: ix.nt >= 0 ? T(r[ix.nt]) || null : null };
+    const ex = M.find(m => normAr(m.name) === key), same = ex && ['unit', 'phase_n', 'building', 'item_id', 'note'].every(f => (ex[f] ?? null) == (row[f] ?? null)) && +ex.min_stock === row.min_stock && +(ex.lead_days ?? 3) === row.lead_days && (ex.stocked !== false) === row.stocked && (ex.aliases || []).join('،') === row.aliases.join('،');
+    out.push({ line: hi + k + 2, row, ex, st: e.length ? 'err' : !ex ? 'new' : same ? 'same' : 'upd', e, w }); });
+  return { rows: out };
 }
 async function matImport(file, M, re) {
-  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش'); let wb; try { wb = XLSX.read(await file.arrayBuffer()); } catch (e) { return toast('مش قادر أقرا الملف: ' + e.message); }
-  const P = S.P, A = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }), T = v => String(v ?? '').trim(), hi = A.findIndex(r => r.some(c => /اسم الخامة/.test(T(c)))); if (hi < 0) return toast('الملف مش على النموذج – نزّل النموذج الأول');
-  const H = A[hi].map(T), col = k => H.findIndex(h => h.startsWith(k)), ix = { n: col('اسم الخامة'), u: col('الوحدة'), ph: col('رقم المرحلة'), b: col('المبنى'), it: col('كود البند'), mn: col('حد أدنى'), ld: col('مدة التوريد'), st: col('بتتخزن'), al: col('أسماء تانية'), nt: col('ملاحظات') };
-  const rows = A.slice(hi + 1).filter(r => T(r[ix.n]) && !/^مثال/.test(T(r[ix.n]))), bad = [], ups = [], ins = [];
-  rows.forEach((r, k) => { const name = T(r[ix.n]), unit = T(r[ix.u]); if (!unit) return bad.push(`${name}: الوحدة فاضية`); const code = T(r[ix.it]), it = code ? P.items.find(i => i.code === code || i.id === code) : null; if (code && !it) bad.push(`${name}: كود البند ${code} مش موجود`);
-    const row = { name, unit, phase_n: +r[ix.ph] || it?.phase_n || null, building: T(r[ix.b]) || it?.building || null, item_id: it?.id || null, min_stock: +r[ix.mn] || 0, lead_days: r[ix.ld] === '' ? 3 : +r[ix.ld] || 0, stocked: !/^لا|no/i.test(T(r[ix.st])), aliases: T(r[ix.al]).split(/[،,]/).map(x => x.trim()).filter(Boolean), note: T(r[ix.nt]) || null };
-    const ex = M.find(m => normAr(m.name) === normAr(name)); ex ? ups.push({ id: ex.id, ...row }) : ins.push({ ...row, project_id: P.id, sort: 1000 + k }); });
-  if (!ups.length && !ins.length) return toast('مفيش خامات في الملف');
-  if (!confirm(`هيتضاف ${ins.length} خامة جديدة ويتحدث ${ups.length} خامة موجودة.${bad.length ? '\n\nملاحظات:\n' + bad.slice(0, 8).join('\n') : ''}\n\nأكمل؟`)) return;
-  for (const u of ups) { const { id, ...v } = u; const { error } = await S.sb.from('materials').update(v).eq('id', id); if (error) return toast(error.message); }
-  if (ins.length) { const { error } = await S.sb.from('materials').insert(ins); if (error) return toast(error.message); }
-  toast(`اتسجل ${ins.length + ups.length} خامة`); re();
+  if (!window.XLSX) return toast('مكتبة الإكسل لسه ماحمّلتش – حدّث الصفحة'); let wb; try { wb = XLSX.read(await file.arrayBuffer()); } catch (e) { return toast('مش قادر أقرا الملف: ' + e.message); }
+  await loadUom(); const sn = wb.SheetNames.find(n => /الخامات/.test(n)) || wb.SheetNames[0], A = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: false });
+  const { rows, err } = matParseRows(A, M); if (err) return toast(err); if (!rows.length) return toast('مفيش خامات متسجلة في الملف');
+  const cnt = k => rows.filter(r => r.st === k).length, newU = [...new Set(rows.filter(r => r.st !== 'err' && !uomList().some(u => normAr(u) === normAr(r.row.unit))).map(r => r.row.unit))];
+  const SL = { new: ['ok', 'جديدة'], upd: ['warn', 'تحديث'], same: ['mut', 'زي ما هي'], err: ['bad', 'فيها مشكلة'] }, d = document.createElement('dialog'); d.className = 'adlg wide';
+  d.innerHTML = `<div class="dh"><h3 style="margin:0">معاينة ملف الخامات</h3><button type="button" class="dx">✕</button></div>
+    <div class="kpis" style="margin:10px 0"><div class="kpi k-ok"><b>${cnt('new')}</b><span>خامة جديدة</span></div><div class="kpi k-warn"><b>${cnt('upd')}</b><span>هتتحدث</span></div><div class="kpi"><b>${cnt('same')}</b><span>من غير تغيير</span></div><div class="kpi k-bad"><b>${cnt('err')}</b><span>فيها مشكلة (مش هتتسجل)</span></div></div>
+    ${newU.length ? `<div class="note" style="margin-bottom:8px">📏 وحدات جديدة هتتضاف لقائمة الوحدات: <b>${newU.map(esc).join('، ')}</b></div>` : ''}
+    <div class="scroll" style="max-height:52vh"><table class="stack"><thead><tr><th>سطر</th><th>الخامة</th><th>الوحدة</th><th>المكان</th><th>حد أدنى</th><th>الحالة</th></tr></thead><tbody>${rows.map(x => `<tr class="mi-${x.st}"><td data-l="سطر">${x.line}</td><td data-l="الخامة"><b>${esc(x.row.name)}</b>${x.row.aliases.length ? `<div class="mut" style="font-size:11.5px">${esc(x.row.aliases.join('، '))}</div>` : ''}</td><td data-l="الوحدة">${esc(x.row.unit)}</td><td data-l="المكان" style="font-size:12.5px">${[x.row.phase_n ? x.row.phase_n + '. ' + esc(phN(x.row.phase_n)) : '', esc(x.row.building || ''), x.row.item_id ? esc(S.P.items.find(i => i.id === x.row.item_id)?.code || '') : ''].filter(Boolean).join(' · ') || '—'}</td><td data-l="حد أدنى">${nf(x.row.min_stock)}</td><td data-l="الحالة"><span class="pill p-${SL[x.st][0]}">${SL[x.st][1]}</span>${[...x.e, ...x.w].map(t => `<div style="font-size:11.5px;color:${x.e.includes(t) ? 'var(--bad)' : 'var(--warn)'}">${esc(t)}</div>`).join('')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="acts"><button type="button" class="p" id="miGo"${cnt('new') + cnt('upd') ? '' : ' disabled'}>حفظ ${cnt('new') + cnt('upd')} خامة</button><button type="button" class="dx">إلغاء</button></div>`;
+  document.body.append(d); d.showModal(); d.onclick = e => { if (e.target === d || e.target.closest('.dx')) { d.close(); d.remove(); } };
+  d.querySelector('#miGo').onclick = async e => { e.target.disabled = true; e.target.textContent = 'جاري الحفظ…';
+    for (const u of newU) await addUom(u);
+    const ups = rows.filter(r => r.st === 'upd'), ins = rows.filter(r => r.st === 'new').map((r, k) => ({ ...r.row, project_id: S.P.id, sort: 1000 + k }));
+    for (const u of ups) { const { error } = await S.sb.from('materials').update(u.row).eq('id', u.ex.id); if (error) { e.target.disabled = false; return toast(error.message); } }
+    if (ins.length) { const { error } = await S.sb.from('materials').insert(ins); if (error) { e.target.disabled = false; return toast(error.message); } }
+    d.close(); d.remove(); toast(`اتسجل ${ins.length} خامة جديدة واتحدث ${ups.length}`); re(); };
+}
+const matsUOpt = v => { const U = uomList(); return (v && !U.includes(v) ? `<option selected>${esc(v)}</option>` : v ? '' : '<option value="">— اختار —</option>') + U.map(u => `<option${u === v ? ' selected' : ''}>${esc(u)}</option>`).join('') + '<option value="__new">➕ وحدة جديدة…</option>'; };
+const matsPhOpt = v => '<option value="">—</option>' + S.P.phaseProg.map(x => `<option value="${x.n}"${+v === +x.n ? ' selected' : ''}>${x.n}. ${esc(x.name)}</option>`).join('');
+const matsBOpt = v => '<option value="">—</option>' + BLDS().map(b => `<option${v === b ? ' selected' : ''}>${esc(b)}</option>`).join('');
+const matsIOpt = (ph, b, v) => '<option value="">—</option>' + S.P.items.filter(i => (+i.qty > 0 || i.id === v) && (!ph || +i.phase_n === +ph) && (!b || !i.building || i.building === b)).map(i => `<option value="${esc(i.id)}"${i.id === v ? ' selected' : ''}>${esc(i.code + ' · ' + i.name.slice(0, 45))}</option>`).join('');
+const matsRow = (m, isNew) => `<tr data-mr="${isNew ? 'new' : m.id}"${isNew ? ' class="mnew"' : ''}>
+    <td data-l="الخامة"><input data-f="name" value="${esc(m.name || '')}" placeholder="اسم الخامة"></td>
+    <td data-l="الوحدة"><select data-f="unit">${matsUOpt(m.unit)}</select></td>
+    <td data-l="المرحلة"><select data-f="phase_n">${matsPhOpt(m.phase_n)}</select></td>
+    <td data-l="المبنى"><select data-f="building">${matsBOpt(m.building)}</select></td>
+    <td data-l="البند"><select data-f="item_id">${matsIOpt(m.phase_n, m.building, m.item_id)}</select></td>
+    <td data-l="حد أدنى"><input data-f="min_stock" type="number" step="any" min="0" value="${+m.min_stock || 0}" class="nn"></td>
+    <td data-l="توريد (يوم)"><input data-f="lead_days" type="number" min="0" value="${m.lead_days ?? 3}" class="nn"></td>
+    <td data-l="بتتخزن"><input data-f="stocked" type="checkbox"${m.stocked !== false ? ' checked' : ''}></td>
+    <td data-l="أسماء في التقارير"><input data-f="aliases" value="${esc((m.aliases || []).join('، '))}" placeholder="افصل بـ ،"></td>
+    <td data-l="ملاحظات"><input data-f="note" value="${esc(m.note || '')}"></td>
+    <td>${isNew ? '<button type="button" class="xs" data-mdel title="شيل السطر">✕</button>' : ''}</td></tr>`;
+function matsPane(M) {
+  const E = S.matEd ||= { q: '', f: '' };
+  const L = M.filter(m => (!E.q || normAr(m.name + ' ' + (m.aliases || []).join(' ')).includes(normAr(E.q))) && (!E.f || (E.f === 'st' ? m.stocked !== false : m.stocked === false)));
+  return `<div class="card"><div class="mtool"><input id="meQ" type="search" placeholder="🔍 دوّر على خامة…" value="${esc(E.q)}"><div class="seg" style="margin:0">${[['', 'الكل'], ['st', 'بتتخزن'], ['dir', 'توريد مباشر']].map(([k, l]) => `<button type="button" data-mef="${k}" class="${E.f === k ? 'on' : ''}">${l}</button>`).join('')}</div><span style="flex:1"></span>
+    <button type="button" id="meAdd" class="p">+ خامة جديدة</button><button type="button" id="meUom">📏 وحدات القياس</button><button type="button" id="meTpl">⬇️ نموذج إكسل</button><label class="btn" style="margin:0">⬆️ رفع إكسل<input type="file" id="meFile" accept=".xlsx,.xls" hidden></label></div>
+    <p class="mut" style="font-size:12.5px;margin:8px 0">عدّل في الجدول مباشرة واضغط «حفظ». نموذج الإكسل بينزل فيه الخامات الحالية وسطور فاضية بقوائم اختيار، ولما ترفعه بتشوف معاينة قبل الحفظ. عندك ${M.length} خامة.</p>
+    <div class="scroll"><table class="stack medt2"><thead><tr><th style="min-width:180px">الخامة *</th><th>الوحدة *</th><th>المرحلة</th><th>المبنى</th><th style="min-width:170px">البند</th><th>حد أدنى</th><th>توريد (يوم)</th><th>بتتخزن</th><th style="min-width:160px">أسماء في التقارير</th><th>ملاحظات</th><th></th></tr></thead><tbody id="meBody">${L.map(m => matsRow(m)).join('')}</tbody></table></div>
+    ${L.length ? '' : '<p class="mut">مفيش خامات بالبحث ده.</p>'}
+    <div class="acts mbar2"><span class="mut" id="meDirty"></span><span style="flex:1"></span><button type="button" id="meSave" class="p" disabled>💾 حفظ التعديلات</button></div></div>`;
+}
+function bindMats(M, re) {
+  const box = $('#meBody'); if (!box) return; const E = S.matEd, P = S.P, dirty = new Set();
+  const mark = tr => { dirty.add(tr); tr.classList.add('mdirty'); const n = dirty.size; $('#meDirty').textContent = n ? `${n} سطر متعدل لسه مااتحفظش` : ''; $('#meSave').disabled = !n; };
+  $('#meQ').oninput = e => { clearTimeout(bindMats.t); bindMats.t = setTimeout(() => { E.q = e.target.value; re(); }, 350); };
+  document.querySelectorAll('[data-mef]').forEach(b => b.onclick = () => { E.f = b.dataset.mef; re(); });
+  $('#meUom').onclick = () => uomDlg(() => re());
+  $('#meTpl').onclick = () => matTemplate(M);
+  $('#meFile').onchange = e => e.target.files[0] && matImport(e.target.files[0], M, re);
+  $('#meAdd').onclick = () => { const html = matsRow({ unit: '', stocked: true, lead_days: 3, min_stock: 0 }, true), t = document.createElement('tbody'); t.innerHTML = html; const tr = t.firstElementChild; box.prepend(tr); mark(tr); tr.querySelector('[data-f="name"]').focus(); };
+  box.addEventListener('input', e => { const tr = e.target.closest('tr'); tr && mark(tr); });
+  box.addEventListener('change', async e => { const tr = e.target.closest('tr'); if (!tr) return; mark(tr); const f = e.target.dataset.f;
+    if (f === 'unit' && e.target.value === '__new') { const v = prompt('اسم وحدة القياس الجديدة (مثلاً: بكرة، شيكارة 25 كجم):'); const nv = v ? await addUom(v) : null; const sel = e.target;
+      document.querySelectorAll('#meBody select[data-f="unit"]').forEach(s => { const cur = s === sel ? (nv || '') : s.value; s.innerHTML = matsUOpt(cur); }); if (nv) toast(`اتضافت «${nv}»`); }
+    if (f === 'phase_n' || f === 'building') { const it = tr.querySelector('[data-f="item_id"]'), cur = it.value; it.innerHTML = matsIOpt(tr.querySelector('[data-f="phase_n"]').value, tr.querySelector('[data-f="building"]').value, cur); }
+    if (f === 'item_id') { const i = P.items.find(x => x.id === e.target.value); if (i) { tr.querySelector('[data-f="phase_n"]').value = String(i.phase_n || ''); if (i.building) tr.querySelector('[data-f="building"]').value = i.building; } } });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-mdel]'); if (b) { const tr = b.closest('tr'); dirty.delete(tr); tr.remove(); const n = [...dirty].filter(x => x.isConnected).length; $('#meDirty').textContent = n ? `${n} سطر متعدل لسه مااتحفظش` : ''; $('#meSave').disabled = !n; } });
+  $('#meSave').onclick = async () => { const btn = $('#meSave'), rows = [...dirty].filter(tr => tr.isConnected && tr.dataset.mr), errs = [], ups = [], ins = [];
+    const names = new Map(M.map(m => [normAr(m.name), m.id]));
+    rows.forEach((tr, k) => { const g = f => tr.querySelector(`[data-f="${f}"]`); const name = g('name').value.trim().replace(/\s+/g, ' '), unit = g('unit').value === '__new' ? '' : g('unit').value;
+      tr.classList.remove('merr'); if (!name || !unit) { errs.push(name || 'سطر من غير اسم'); tr.classList.add('merr'); return; }
+      const dupe = names.get(normAr(name)); if (dupe && dupe !== tr.dataset.mr) { errs.push(`«${name}» موجودة قبل كده`); tr.classList.add('merr'); return; } names.set(normAr(name), tr.dataset.mr === 'new' ? 'new' + k : tr.dataset.mr);
+      const v = { name, unit, phase_n: g('phase_n').value ? +g('phase_n').value : null, building: g('building').value || null, item_id: g('item_id').value || null, min_stock: Math.max(0, numOr(g('min_stock').value, 0)), lead_days: Math.round(Math.max(0, numOr(g('lead_days').value, 3))), stocked: g('stocked').checked, aliases: g('aliases').value.split(/[،,]/).map(x => x.trim()).filter(Boolean), note: g('note').value.trim() || null };
+      tr.dataset.mr === 'new' ? ins.push({ ...v, project_id: P.id, sort: 1000 + k }) : ups.push([tr.dataset.mr, v]); });
+    if (errs.length) return toast('راجع السطور المعلّمة بالأحمر: ' + errs.slice(0, 3).join('، '));
+    btn.disabled = true; btn.textContent = 'جاري الحفظ…';
+    for (const [id, v] of ups) { const { error } = await S.sb.from('materials').update(v).eq('id', id); if (error) { btn.disabled = false; btn.textContent = '💾 حفظ التعديلات'; return toast(error.message); } }
+    if (ins.length) { const { error } = await S.sb.from('materials').insert(ins); if (error) { btn.disabled = false; btn.textContent = '💾 حفظ التعديلات'; return toast(error.message); } }
+    toast(`اتحفظ: ${ins.length} جديدة و${ups.length} متعدلة`); re(); };
 }
 async function storeData(P, info, M) {
   const [mv, sr] = await Promise.all([S.sb.from('stock_moves').select('*').eq('project_id', P.id).order('move_date', { ascending: false }).order('id', { ascending: false }), S.sb.from('supply_reviews').select('*').eq('project_id', P.id).order('report_date', { ascending: false })]);
@@ -1631,7 +1725,7 @@ async function storePdf(P, info, M) {
 }
 async function renderStore() {
   const P = S.P, ed = can('editBoq', P.id), mv = can('storeMove', P.id), T = S.stT ||= { tab: 'moves' };
-  $('#main').innerHTML = '<p class="mut">جاري تحميل المخزن…</p>';
+  $('#main').innerHTML = '<p class="mut">جاري تحميل المخزن…</p>'; await loadUom();
   const [st, mats, norms, moves, set, plc] = await Promise.all([S.sb.rpc('stock_status2', { p_project: P.id }), S.sb.from('materials').select('*').order('sort'), S.sb.from('material_norms').select('*'), S.sb.from('stock_moves').select('*').eq('project_id', P.id).order('move_date', { ascending: false }).order('id', { ascending: false }).limit(60), S.sb.from('stock_settings').select('*').eq('project_id', P.id).maybeSingle(), S.sb.from('stock_moves').select('material_id,kind,qty,phase_n,building,item_id,location').eq('project_id', P.id).in('kind', ['issue', 'return'])]);
   if (st.error) return $('#main').innerHTML = `<div class="note">${esc(st.error.message)}</div>`;
   const R = st.data || [], M = (mats.data || []).filter(m => !m.project_id || m.project_id === P.id), N = norms.data || [], MV = moves.data || [], start = set.data?.start_date || today();
@@ -1666,16 +1760,15 @@ async function renderStore() {
     <div class="acts"><button class="p">تسجيل الحركة</button></div><p class="mut" style="margin:0;font-size:12px">الرصيد الموجود فعلاً سجّله كـ"تسوية". التسوية ممكن تكون بالسالب لو الجرد طلع أقل.</p></form>`;
   const movesHtml = MV.length ? `<div class="mvlist">${MV.map(x => `<div class="mvrow" style="--c:${col(x.material_id)}"><span class="mvic k-${x.kind}">${MVK[x.kind][2]}</span><div style="flex:1;min-width:0"><b>${MVK[x.kind][0].split(' /')[0]} ${esc(mName(x.material_id))}</b><div class="mut" style="font-size:12px">${fmtD(x.move_date)}${plcTxt(x) ? ' · 📍 ' + plcTxt(x) : ''}${x.supplier ? ' · ' + esc(x.supplier) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div><b class="mvq">${x.kind === 'issue' || (x.kind === 'adjust' && +x.qty < 0) ? '−' : '+'}${nf(Math.abs(x.qty), 2)} <small>${esc(mUnit(x.material_id))}</small></b>${x.created_by === S.user.id || role(P.id) === 'management' ? `<button type="button" data-mvdel="${x.id}" class="danger xs">✕</button>` : ''}</div>`).join('')}</div>` : '<div class="note">لسه مفيش حركات مسجلة. ابدأ بتسجيل الرصيد الافتتاحي لكل خامة كـ"تسوية".</div>';
   const settings = ed ? `<div class="card"><h4 style="margin-top:0">الخامات</h4><div class="scroll"><table class="stack medt"><thead><tr><th>الخامة</th><th>الوحدة</th><th>أسماء في التقارير</th><th>حد أدنى</th><th>مطلوبة إمتى</th><th>مدة التوريد (يوم)</th><th>بتتخزن</th></tr></thead><tbody>${M.map(m => `<tr data-mid="${m.id}"><td data-l="الخامة"><span class="dot" style="background:${col(m.id)}"></span><input data-k="name" value="${esc(m.name)}" style="width:calc(100% - 52px)"><button type="button" class="xs" data-medit="${m.id}" title="الوحدة ومكان التركيب">📍</button>${matWhere(m) ? `<div class="mut" style="font-size:11px">${matWhere(m)}</div>` : ''}</td><td data-l="الوحدة"><input data-k="unit" list="unitL" value="${esc(m.unit)}" style="width:90px">${m.project_id ? '' : ''}</td><td data-l="أسماء في التقارير"><input data-k="aliases" value="${esc((m.aliases || []).join('، '))}"></td><td data-l="حد أدنى"><input data-k="min_stock" type="number" step="any" value="${+m.min_stock || 0}" style="width:90px"></td><td data-l="مطلوبة إمتى"><select data-k="stage" style="min-height:36px;font-size:13px"><option value="prep"${m.stage === 'prep' ? ' selected' : ''}>أول التجهيز (نجارة/حدادة)</option><option value="exec"${m.stage !== 'prep' ? ' selected' : ''}>وقت التنفيذ/الصب</option></select></td><td data-l="مدة التوريد"><input data-k="lead_days" type="number" value="${m.lead_days ?? 3}" style="width:70px"></td><td data-l="بتتخزن"><input data-k="stocked" type="checkbox"${m.stocked ? ' checked' : ''} style="width:auto;min-height:0"></td></tr>`).join('')}</tbody></table></div>
-    <datalist id="unitL">${UNITS.map(u => `<option value="${u}">`).join('')}</datalist><div class="acts"><button id="matSave" class="p">حفظ الخامات</button><button type="button" class="matNew">+ خامة</button></div></div>
+    <datalist id="unitL">${uomList().map(u => `<option value="${u}">`).join('')}</datalist><div class="acts"><button id="matSave" class="p">حفظ الخامات</button><button type="button" class="matNew">+ خامة</button></div></div>
     <div class="card" style="margin-top:12px"><h4 style="margin-top:0">معدلات الاستهلاك</h4><p class="mut" style="margin-top:-4px;font-size:13px">لكل خامة: البنود اللي اسمها أو مجموعتها فيها الكلمات دي (افصل بـ |)، والكمية من الخامة لكل وحدة من البند. مثال: حديد · سقف|كمر · م3 · 0.11 = 110 كجم حديد لكل م3 أسقف.</p>
     <div class="scroll"><table class="stack"><thead><tr><th>الخامة</th><th>كلمات البند</th><th>وحدة البند</th><th>المرحلة</th><th class="n">المعدل</th><th></th></tr></thead><tbody>${N.filter(n => !n.project_id || n.project_id === P.id).map(n => `<tr><td data-l="الخامة"><span class="dot" style="background:${col(n.material_id)}"></span>${esc(mName(n.material_id))}</td><td data-l="كلمات البند" dir="auto">${esc(n.pattern)}</td><td data-l="وحدة البند">${esc(n.item_unit || 'أي وحدة')}</td><td data-l="المرحلة">${n.phase_n || 'الكل'}</td><td class="n" data-l="المعدل">${nf(n.rate, 4)} ${esc(mUnit(n.material_id))}${n.note ? `<div class="mut" style="font-size:11px">${esc(n.note)}</div>` : ''}</td><td><button type="button" data-ndel="${n.id}" class="danger xs">✕</button></td></tr>`).join('')}</tbody></table></div>
     <form id="nF" class="grid" style="margin-top:8px"><label>الخامة<select name="mat">${M.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label>كلمات البند<input name="pat" required placeholder="مثلاً: مباني|طوب"></label><label>وحدة البند<input name="unit" placeholder="م2"></label><label>المرحلة<select name="ph"><option value="">الكل</option>${P.phaseProg.map(x => `<option value="${x.n}">${x.n}. ${esc(x.name)}</option>`).join('')}</select></label><label>المعدل<input name="rate" type="number" step="any" required></label><label>ملاحظة<input name="note"></label><div class="acts" style="margin:0;align-self:end"><button class="p">إضافة معدل</button></div></form></div>` : '';
   const canPrep = ['site', 'tech', 'management', 'store'].includes(role(P.id)) || S.admin;
-  const tabs = [['moves', `الحركات (${MV.length})`], mv && ['new', '+ تسجيل حركة'], (mv || ed || can('store', P.id)) && ['sup', `🤖 مساعد التوريدات${S.supN ? ` (${S.supN})` : ''}`], ['plc', '📍 الصرف على أماكن التركيب'], canPrep && ['prep', '🗓 تجهيز البنود'], unmatched.length && ['unm', `توريدات مش متعرّفة (${unmatched.length})`], ed && ['set', '⚙️ الخامات والمعدلات']].filter(Boolean);
+  const tabs = [['moves', `الحركات (${MV.length})`], mv && ['new', '+ تسجيل حركة'], (mv || ed || can('store', P.id)) && ['sup', `🤖 مساعد التوريدات${S.supN ? ` (${S.supN})` : ''}`], (mv || ed) && ['mats', '📦 إدخال الخامات'], ['plc', '📍 الصرف على أماكن التركيب'], canPrep && ['prep', '🗓 تجهيز البنود'], unmatched.length && ['unm', `توريدات مش متعرّفة (${unmatched.length})`], ed && ['set', '⚙️ الخامات والمعدلات']].filter(Boolean);
   if (!tabs.some(t => t[0] === T.tab)) T.tab = 'moves';
-  const pane = T.tab === 'sup' ? await supPane(P, M, start) : T.tab === 'plc' ? plcPane(plc.data || [], M) : T.tab === 'new' ? form : T.tab === 'prep' ? prepPane(N, M) : T.tab === 'set' ? settings : T.tab === 'unm' ? `<div class="card"><p class="mut" style="margin-top:0">الأسماء دي جت في توريدات التقارير ومش متربطة بخامة. ضيفها في "أسماء في التقارير" للخامة المناسبة من تبويب الإعدادات عشان تتحسب في الوارد.</p>${unmatched.slice(0, 40).map(t => `<span class="chip3">${esc(t)}</span>`).join(' ')}</div>` : movesHtml;
-  $('#main').innerHTML = `<div class="sthead"><div><h2 style="margin:0">المخزن</h2><p class="mut" style="margin:2px 0 0;font-size:13px">المتابعة من ${fmtD(start)}${ed ? ' · <a href="#" id="stStart">تغيير</a>' : ''} · <a href="#" id="stHow">إزاي بيتحسب؟</a></p></div><div class="sthb">${mv ? '<button type="button" class="p matNew">+ خامة جديدة</button><button type="button" id="matXl">📥 خامات من إكسل</button>' : ''}<button type="button" id="stXl">⬇️ Excel</button><button type="button" id="stPdf">🖨 PDF</button></div></div>
-  ${mv ? `<div class="card" id="matXlBox" hidden><b>إضافة خامات كتير مرة واحدة</b><p class="mut" style="margin:4px 0 8px;font-size:13px">نزّل النموذج، املاه (اسم الخامة، الوحدة، المرحلة، المبنى، كود البند…)، وارفعه. شيت «القوائم» فيه الوحدات والمراحل والمباني وأكواد البنود. الخامة اللي اسمها موجود بتتحدث بدل ما تتكرر.</p><div class="acts" style="margin:0"><button type="button" id="matTpl">⬇️ نزّل النموذج</button><label class="btn p" style="margin:0">⬆️ ارفع الملف<input type="file" id="matFile" accept=".xlsx,.xls" hidden></label></div></div>` : ''}
+  const pane = T.tab === 'mats' ? matsPane(M) : T.tab === 'sup' ? await supPane(P, M, start) : T.tab === 'plc' ? plcPane(plc.data || [], M) : T.tab === 'new' ? form : T.tab === 'prep' ? prepPane(N, M) : T.tab === 'set' ? settings : T.tab === 'unm' ? `<div class="card"><p class="mut" style="margin-top:0">الأسماء دي جت في توريدات التقارير ومش متربطة بخامة. ضيفها في "أسماء في التقارير" للخامة المناسبة من تبويب الإعدادات عشان تتحسب في الوارد.</p>${unmatched.slice(0, 40).map(t => `<span class="chip3">${esc(t)}</span>`).join(' ')}</div>` : movesHtml;
+  $('#main').innerHTML = `<div class="sthead"><div><h2 style="margin:0">المخزن</h2><p class="mut" style="margin:2px 0 0;font-size:13px">المتابعة من ${fmtD(start)}${ed ? ' · <a href="#" id="stStart">تغيير</a>' : ''} · <a href="#" id="stHow">إزاي بيتحسب؟</a></p></div><div class="sthb">${mv ? '<button type="button" class="p matNew">+ خامة جديدة</button><button type="button" id="matXl">📦 إدخال الخامات / إكسل</button>' : ''}<button type="button" id="stXl">⬇️ Excel</button><button type="button" id="stPdf">🖨 PDF</button></div></div>
   <div class="note" id="stHowT" hidden>الوارد = توريدات التقارير المعتمدة + أذون الوارد. الرصيد = الوارد − أذون الصرف، ولو مفيش أذون صرف بيتحسب الاستهلاك من الكميات المنفذة × معدلات الاستهلاك. المطلوب = الكمية الباقية في البنود الجارية والبادئة خلال أسبوعين × المعدل + الحد الأدنى.</div>
   <div class="kpis"><div class="kpi k-bad"><b>${nShort}</b><span>خامات ناقصة</span></div><div class="kpi k-warn"><b>${nWarn}</b><span>قربت تخلص</span></div><div class="kpi k-ok"><b>${nOk}</b><span>كافية</span></div><div class="kpi"><b>${MV.length}</b><span>حركة مسجلة</span></div></div>
   <div class="mgrid">${info.filter(x => x.stocked).sort((x, y) => order[x.stt[0]] - order[y.stt[0]]).map(card).join('')}</div>
@@ -1684,7 +1777,7 @@ async function renderStore() {
   const re = () => renderStore();
   bindPrep(re); bindSup(re); S.supN = (S.supR || []).filter(x => x.status === 'pending').length || 0;
   $('#stXl').onclick = () => storeExcel(P, info, M); $('#stPdf').onclick = () => storePdf(P, info, M);
-  $('#matXl') && ($('#matXl').onclick = () => { $('#matXlBox').hidden = !$('#matXlBox').hidden; }); $('#matTpl') && ($('#matTpl').onclick = matTemplate); $('#matFile') && ($('#matFile').onchange = e => e.target.files[0] && matImport(e.target.files[0], M, re));
+  $('#matXl') && ($('#matXl').onclick = () => { T.tab = 'mats'; re(); }); T.tab === 'mats' && bindMats(M, re);
   $('#stHow').onclick = e => { e.preventDefault(); $('#stHowT').hidden = !$('#stHowT').hidden; };
   document.querySelectorAll('.matNew').forEach(b => b.onclick = e => { e.preventDefault(); matDlg(null, id => { if (T.tab === 'new' || $('#mvF')) T.pre = { kind: $('#mvF')?.kind.value || 'issue', mat: id }, T.tab = 'new'; re(); }); });
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { T.tab = b.dataset.tab; re(); });
